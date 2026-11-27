@@ -12,6 +12,7 @@ import { MacrosDashboard } from '../dashboard';
 import { GroupRenderer } from './GroupRenderer';
 import { appendMicronutrientSection } from './MicronutrientRenderer';
 import { processLinesIntoGroups } from '../utils/group-utils';
+import { extractWeightFromLines, seedWeightIfMissing } from '../weight';
 import { t } from '../../../lang/I18nManager';
 import { Component, Notice, debounce, TFile } from 'obsidian';
 
@@ -211,12 +212,16 @@ export class MacrosTableRenderer {
       this.plugin.logger.debug(`Dashboard calories for ${this.id}: ${combinedTotals.calories}`);
     }
 
+    // Body-weight snapshot (kg) for this specific block; null when not set.
+    const blockWeightKg = extractWeightFromLines(lines);
+
     // Create header with toggle functionality
     this.tableHeader = new TableHeader(
       fragment as unknown as HTMLElement,
       this.id,
       (collapse) => this.toggleAllSections(collapse),
-      this.plugin
+      this.plugin,
+      blockWeightKg
     );
     this.tableHeader.render();
 
@@ -226,7 +231,7 @@ export class MacrosTableRenderer {
       this.id ?? '',
       this.plugin
     );
-    dashboard.create(combinedTotals, dailyTargets);
+    dashboard.create(combinedTotals, dailyTargets, blockWeightKg);
 
     // Create table in fragment
     const table = createEl('table', {
@@ -326,13 +331,20 @@ export class MacrosTableRenderer {
         throw new Error(`Food item '${foodName}' not found under meal '${mealName}'`);
       }
 
-      const success = await this.plugin.dataManager.updateMacrosBlock(this.id, updatedLines);
+      // Seed a body-weight snapshot on the first quantity edit if the block has
+      // no weight yet (lazy snapshot).
+      const linesWithWeight = seedWeightIfMissing(
+        updatedLines,
+        this.plugin.settings.defaultBodyWeightKg
+      );
+
+      const success = await this.plugin.dataManager.updateMacrosBlock(this.id, linesWithWeight);
 
       if (!success) {
         throw new Error('Failed to update macros block');
       }
 
-      return updatedLines.filter((l) => l !== '' && !l.startsWith('id:'));
+      return linesWithWeight.filter((l) => l !== '' && !l.startsWith('id:'));
     } catch (error) {
       this.plugin.logger.error('Error updating local meal item:', error);
       throw error;
@@ -395,8 +407,15 @@ export class MacrosTableRenderer {
           return line;
         });
 
+        // Seed a body-weight snapshot on the first quantity edit if the block
+        // has no weight yet (lazy snapshot).
+        const linesWithWeight = seedWeightIfMissing(
+          newLines,
+          this.plugin.settings.defaultBodyWeightKg
+        );
+
         // UPDATED: Use centralized DataManager method to update the block
-        const success = await this.plugin.dataManager.updateMacrosBlock(this.id, newLines);
+        const success = await this.plugin.dataManager.updateMacrosBlock(this.id, linesWithWeight);
 
         if (!success) {
           throw new Error(`Could not update macros block for ID ${this.id}`);

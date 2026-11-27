@@ -14,6 +14,7 @@ import { fetchFoodData } from '../core/api';
 import { FolderSuggest } from '../utils/FolderSuggest';
 import { I18nManager, t } from '../lang/I18nManager';
 import { convertEnergyUnit } from '../utils/energyUtils';
+import { parseBodyWeight } from '../processors/macros/weight';
 import type { Chart } from 'chart.js';
 import { DEFAULT_SETTINGS } from './settingsSchema';
 import { ToleranceData } from '../ui/modals/ToleranceModal';
@@ -59,6 +60,8 @@ export interface PluginSettings {
   dailyProteinTarget: number;
   dailyFatTarget: number;
   dailyCarbsTarget: number;
+  // Default body weight (kg). Null until configured; null hides g/kg displays.
+  defaultBodyWeightKg: number | null;
   showSummaryRows: boolean;
   disableTooltips: boolean;
   showCellPercentages: boolean;
@@ -607,6 +610,30 @@ export class NutritionalSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
           }
         });
+      });
+
+    // Default body weight (kg) — null until configured. Used for g/kg displays
+    // and as the initial daily snapshot for new macros blocks.
+    new Setting(targetsSection)
+      .setName(t('settings.targets.bodyWeight'))
+      .setDesc(t('settings.targets.bodyWeightDesc'))
+      .addText((text) => {
+        text
+          .setPlaceholder('80')
+          .setValue(this.plugin.settings.defaultBodyWeightKg?.toString() ?? '')
+          .onChange(async (value) => {
+            const trimmed = value.trim();
+            if (trimmed === '') {
+              this.plugin.settings.defaultBodyWeightKg = null;
+              await this.plugin.saveSettings();
+              return;
+            }
+            const numValue = parseBodyWeight(trimmed);
+            if (numValue !== null) {
+              this.plugin.settings.defaultBodyWeightKg = numValue;
+              await this.plugin.saveSettings();
+            }
+          });
       });
 
     // Energy Unit Setting

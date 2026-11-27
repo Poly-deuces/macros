@@ -99,6 +99,9 @@ export const zhCNTranslations: LocaleData = {
       fatDesc: '你的每日脂肪摄入目标（克）',
       carbs: '每日碳水目标',
       carbsDesc: '你的每日碳水化合物摄入目标（克）',
+      bodyWeight: '默认体重',
+      bodyWeightDesc:
+        '你的默认体重（公斤）。用于 g/kg 显示，并作为每日初始快照。留空则不显示 g/kg。',
     },
     display: {
       title: '显示',
@@ -468,6 +471,9 @@ export const zhCNTranslations: LocaleData = {
     },
   },
   table: {
+    bodyWeight: '体重',
+    bodyWeightInvalid: '体重无效。请输入一个正数（公斤）。',
+    bodyWeightError: '无法保存体重。',
     headers: {
       food: '食物',
       serving: '份量',
@@ -875,6 +881,7 @@ export const zhCNTranslations: LocaleData = {
     grams: 'g',
     kcal: 'kcal',
     kj: 'kJ',
+    gPerKg: 'g/kg',
   },
   tooltips: {
     percentage: '{value}g {macro} • 占每日{macro}目标的 {percent}%',

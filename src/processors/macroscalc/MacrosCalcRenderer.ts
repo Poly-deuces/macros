@@ -21,6 +21,7 @@ import { processNutritionalData } from '../../utils/nutritionUtils';
 import { processNutritionalDataFromLines } from './calculator';
 import { t } from '../../lang/I18nManager';
 import { convertEnergyUnit } from '../../utils/energyUtils';
+import { isMetadataLine } from '../macros/weight';
 import {
   MetricsRegistry,
   MetricsEditModal,
@@ -1029,7 +1030,7 @@ export class MacrosCalcRenderer {
         let currentMealName = '';
 
         context.allLines.forEach((line) => {
-          if (line.trim() === '' || line.startsWith('id:')) return;
+          if (line.trim() === '' || isMetadataLine(line)) return;
 
           if (line.toLowerCase().startsWith('meal:') || line.toLowerCase().startsWith('group:')) {
             const isGroup = line.toLowerCase().startsWith('group:');

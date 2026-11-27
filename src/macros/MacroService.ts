@@ -1,6 +1,7 @@
 import MacrosPlugin from '../main';
 import { TFile } from 'obsidian';
 import { parseGrams, processNutritionalData } from '../utils';
+import { isMetadataLine } from '../processors/macros/weight';
 
 // Type definition for MacrosCalc renderers
 interface MacrosCalcRenderer {
@@ -110,7 +111,7 @@ export class MacroService {
         if (macroData) {
           total += macroData.calories;
         }
-      } else if (!line.startsWith('-') && !line.toLowerCase().startsWith('id:')) {
+      } else if (!line.startsWith('-') && !isMetadataLine(line)) {
         // Process individual food item
         currentMeal = ''; // Reset meal context
         const macroData = this.processSingleFoodItem(line);
@@ -160,7 +161,7 @@ export class MacroService {
           totalCarbs += macroData.carbs;
           totalCalories += macroData.calories;
         }
-      } else if (!line.startsWith('-') && !line.toLowerCase().startsWith('id:')) {
+      } else if (!line.startsWith('-') && !isMetadataLine(line)) {
         // Regular food item (not under a meal)
         currentMeal = ''; // Reset meal context
 
@@ -275,7 +276,7 @@ export class MacroService {
             total.carbs += macroData.carbs;
             total.calories += macroData.calories;
           }
-        } else if (!line.startsWith('-') && !line.toLowerCase().startsWith('id:')) {
+        } else if (!line.startsWith('-') && !isMetadataLine(line)) {
           // Process individual food item
           currentMeal = '';
           const macroData = this.processSingleFoodItem(line);

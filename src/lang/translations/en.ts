@@ -99,6 +99,9 @@ export const enTranslations: LocaleData = {
       fatDesc: 'Your daily fat goal in grams',
       carbs: 'Daily carbs target',
       carbsDesc: 'Your daily carbohydrates goal in grams',
+      bodyWeight: 'Default body weight',
+      bodyWeightDesc:
+        'Your default body weight in kilograms (kg). Used for grams-per-kg displays and as the initial daily snapshot. Leave empty to hide g/kg.',
     },
     display: {
       title: 'Display',
@@ -493,6 +496,9 @@ export const enTranslations: LocaleData = {
     },
   },
   table: {
+    bodyWeight: 'Body weight',
+    bodyWeightInvalid: 'Invalid body weight. Enter a positive number (kg).',
+    bodyWeightError: 'Could not save body weight.',
     headers: {
       food: 'Food',
       serving: 'Serving',
@@ -908,6 +914,7 @@ export const enTranslations: LocaleData = {
     grams: 'g',
     kcal: 'kcal',
     kj: 'kJ',
+    gPerKg: 'g/kg',
   },
   tooltips: {
     percentage: '{value}g {macro} • {percent}% of daily {macro} target',

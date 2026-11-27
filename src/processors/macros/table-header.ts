@@ -2,6 +2,8 @@ import { CLASS_NAMES, MacrosState } from '../../utils';
 import { AddToMacrosModal } from '../../ui';
 import MacrosPlugin from '../../main';
 import { t } from '../../lang/I18nManager';
+import { Notice } from 'obsidian';
+import { parseBodyWeight } from './weight';
 
 export class TableHeader {
   private toggleButton: HTMLElement | null = null;
@@ -12,7 +14,8 @@ export class TableHeader {
     private container: HTMLElement,
     private id: string | null,
     private onToggleClick: (collapse: boolean) => void,
-    private plugin: MacrosPlugin
+    private plugin: MacrosPlugin,
+    private blockWeightKg: number | null = null
   ) {}
 
   render(): void {
@@ -31,6 +34,8 @@ export class TableHeader {
         cls: CLASS_NAMES.TABLE.ID,
         text: this.id,
       });
+
+      this.createWeightEditor(infoSection);
     }
 
     const controls = headerContainer.createDiv({ cls: CLASS_NAMES.TABLE.CONTROLS });
@@ -126,6 +131,81 @@ export class TableHeader {
     window.setTimeout(() => {
       this.initializeButtonState();
     }, 50);
+  }
+
+  /**
+   * Renders the editable body-weight field next to the block ID. It shows the
+   * block's snapshot (or the global default as a placeholder when none exists)
+   * and writes a `weight:` snapshot back to this block on Enter/blur.
+   */
+  private createWeightEditor(parent: HTMLElement): void {
+    if (!this.id) return;
+    const id = this.id;
+
+    const weightContainer = parent.createDiv({ cls: 'macros-weight-editor' });
+    weightContainer.createSpan({
+      cls: CLASS_NAMES.TABLE.ID_LABEL,
+      text: `${t('table.bodyWeight')}:`,
+    });
+
+    const input = weightContainer.createEl('input', {
+      type: 'text',
+      cls: 'macros-weight-input',
+      attr: {
+        inputmode: 'decimal',
+        placeholder: this.plugin.settings.defaultBodyWeightKg?.toString() ?? '',
+        title: t('table.bodyWeight'),
+      },
+    });
+    input.value = this.blockWeightKg?.toString() ?? '';
+
+    // Keep the header from collapsing when interacting with the input.
+    this.plugin.registerDomListener(input, 'click', (e: Event) => e.stopPropagation());
+    this.plugin.registerDomListener(input, 'keydown', (e: KeyboardEvent) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void this.commitWeight(input, id);
+      } else if (e.key === 'Escape') {
+        input.value = this.blockWeightKg?.toString() ?? '';
+        input.blur();
+      }
+    });
+    this.plugin.registerDomListener(input, 'blur', () => {
+      void this.commitWeight(input, id);
+    });
+  }
+
+  private async commitWeight(input: HTMLInputElement, id: string): Promise<void> {
+    const raw = input.value.trim();
+    if (raw === '') {
+      input.value = this.blockWeightKg?.toString() ?? '';
+      return;
+    }
+
+    const parsed = parseBodyWeight(raw);
+    if (parsed === null) {
+      new Notice(t('table.bodyWeightInvalid'));
+      input.value = this.blockWeightKg?.toString() ?? '';
+      return;
+    }
+
+    if (parsed === this.blockWeightKg) {
+      return; // No change, avoid a spurious write.
+    }
+
+    try {
+      const ok = await this.plugin.dataManager.setBlockWeight(id, parsed);
+      if (!ok) {
+        throw new Error('setBlockWeight returned false');
+      }
+      this.blockWeightKg = parsed;
+      await this.plugin.forceCompleteReload();
+    } catch (error) {
+      this.plugin.logger.error('Error saving body weight:', error);
+      new Notice(t('table.bodyWeightError'));
+      input.value = this.blockWeightKg?.toString() ?? '';
+    }
   }
 
   private toggleDashboardElements(collapse: boolean): void {

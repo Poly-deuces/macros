@@ -9,20 +9,16 @@ import {
   MICRONUTRIENT_MAP,
   formatMicroAmount,
 } from '../utils/nutrition/micronutrients';
+import { isWeightLine, serializeWeightLine, isValidBodyWeight } from '../processors/macros/weight';
+import {
+  parseMacrosContent,
+  mergeMacrosStructures,
+  generateMacrosContent,
+} from '../processors/macros/macrosContent';
+import type { MacrosStructure, NewItemsStructure } from '../processors/macros/macrosContent';
 
 // Constant used for interactive lines in macros blocks.
 const INTERACTIVE_PREFIX = 'interactive:';
-
-// Type definitions for the structured data
-interface MacrosStructure {
-  meals: Map<string, Map<string, number>>; // mealName -> (foodName -> quantity)
-  individualItems: Map<string, number>; // foodName -> quantity
-}
-
-interface NewItemsStructure {
-  meals: Map<string, Map<string, number>>;
-  individualItems: Map<string, number>;
-}
 
 // FIX: Add proper type for active renderers instead of any
 interface MacroTotals {
@@ -236,6 +232,34 @@ export class DataManager {
       this.plugin.logger.error(`Error updating macros block for ID ${id}:`, error);
       return false;
     }
+  }
+
+  /**
+   * Set the body-weight snapshot for a macros block.
+   *
+   * Always writes exactly one `weight:` line (removing any pre-existing ones) so
+   * a block can never hold more than one weight. The serialized block keeps
+   * `id:` as the first line and `weight:` immediately after it.
+   *
+   * @param id The macros block ID.
+   * @param weightKg A strictly valid positive weight in kg.
+   * @returns Whether the update succeeded.
+   */
+  async setBlockWeight(id: string, weightKg: number): Promise<boolean> {
+    if (!isValidBodyWeight(weightKg)) {
+      throw new Error('Invalid body weight');
+    }
+
+    const context = await this.getDocumentContext(id);
+    if (!context) {
+      return false;
+    }
+
+    // Remove any existing weight: lines (ensure at most one), keep everything else.
+    const lines = context.allLines.filter((line) => !isWeightLine(line));
+    lines.unshift(serializeWeightLine(weightKg));
+
+    return this.updateMacrosBlock(id, lines);
   }
 
   /**
@@ -983,52 +1007,7 @@ ${additionalMetadata.ingredients}`;
    * Parse existing macros block content into a structured format
    */
   private parseExistingMacrosContent(blockContent: string): MacrosStructure {
-    const lines = blockContent
-      .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => l !== '' && !l.startsWith(INTERACTIVE_PREFIX));
-
-    const structure: MacrosStructure = {
-      meals: new Map(),
-      individualItems: new Map(),
-    };
-
-    let currentMealName: string | null = null;
-
-    for (const line of lines) {
-      if (line.toLowerCase().startsWith('meal:')) {
-        // Extract meal name (no more multiplier parsing)
-        currentMealName = line.substring(5).trim();
-
-        if (!structure.meals.has(currentMealName)) {
-          structure.meals.set(currentMealName, new Map());
-        }
-      } else if (line.startsWith('-') && currentMealName) {
-        // Parse bullet point under a meal
-        const itemText = line.substring(1).trim();
-        const { foodName, quantity } = this.parseItemText(itemText);
-
-        if (foodName) {
-          // FIX: Add null check instead of using non-null assertion
-          const mealItems = structure.meals.get(currentMealName);
-          if (mealItems) {
-            const existingQuantity = mealItems.get(foodName) || 0;
-            mealItems.set(foodName, existingQuantity + quantity);
-          }
-        }
-      } else if (!line.startsWith('-') && !line.toLowerCase().startsWith('meal:')) {
-        // Individual food item (not under a meal)
-        currentMealName = null;
-        const { foodName, quantity } = this.parseItemText(line);
-
-        if (foodName) {
-          const existingQuantity = structure.individualItems.get(foodName) || 0;
-          structure.individualItems.set(foodName, existingQuantity + quantity);
-        }
-      }
-    }
-
-    return structure;
+    return parseMacrosContent(blockContent, (itemText) => this.parseItemText(itemText));
   }
 
   /**
@@ -1113,59 +1092,14 @@ ${additionalMetadata.ingredients}`;
     existing: MacrosStructure,
     newItems: NewItemsStructure
   ): MacrosStructure {
-    const merged: MacrosStructure = {
-      meals: new Map(existing.meals),
-      individualItems: new Map(existing.individualItems),
-    };
-
-    // Merge new meals
-    for (const [mealName, newMealItems] of newItems.meals) {
-      if (!merged.meals.has(mealName)) {
-        // New meal - add it directly
-        merged.meals.set(mealName, new Map(newMealItems));
-      } else {
-        // Existing meal - merge quantities
-        // FIX: Add null check instead of using non-null assertion
-        const existingMealItems = merged.meals.get(mealName);
-        if (existingMealItems) {
-          for (const [foodName, quantity] of newMealItems) {
-            const existingQuantity = existingMealItems.get(foodName) || 0;
-            existingMealItems.set(foodName, existingQuantity + quantity);
-          }
-        }
-      }
-    }
-
-    // Merge individual items
-    for (const [foodName, quantity] of newItems.individualItems) {
-      const existingQuantity = merged.individualItems.get(foodName) || 0;
-      merged.individualItems.set(foodName, existingQuantity + quantity);
-    }
-
-    return merged;
+    return mergeMacrosStructures(existing, newItems);
   }
 
   /**
    * Generate macros block content from structured data
    */
   private generateMacrosBlockContent(structure: MacrosStructure): string {
-    const lines: string[] = [];
-
-    // Add meals first
-    for (const [mealName, mealItems] of structure.meals) {
-      lines.push(`meal:${mealName}`);
-
-      for (const [foodName, quantity] of mealItems) {
-        lines.push(`- ${foodName}:${quantity}g`);
-      }
-    }
-
-    // Add individual items
-    for (const [foodName, quantity] of structure.individualItems) {
-      lines.push(`${foodName}:${quantity}g`);
-    }
-
-    return lines.join('\n');
+    return generateMacrosContent(structure, this.plugin.settings.defaultBodyWeightKg);
   }
 
   /**

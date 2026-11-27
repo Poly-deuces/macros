@@ -14,6 +14,7 @@ import {
   formatGrams,
 } from '../../utils/formatters';
 import { t } from '../../lang/I18nManager';
+import { formatGramsPerKg } from './weight';
 
 export class MacrosDashboard {
   private container: HTMLElement;
@@ -34,7 +35,11 @@ export class MacrosDashboard {
     }
   }
 
-  create(combinedTotals: MacroTotals, dailyTargets: DailyTargets): void {
+  create(
+    combinedTotals: MacroTotals,
+    dailyTargets: DailyTargets,
+    blockWeightKg: number | null = null
+  ): void {
     try {
       const dashboardContainer = this.container.createDiv({ cls: CLASS_NAMES.DASHBOARD.CONTAINER });
 
@@ -81,7 +86,7 @@ export class MacrosDashboard {
       this.createMetricCard(
         this.dashboardContent,
         t('table.headers.protein'),
-        formatGrams(combinedTotals.protein),
+        this.formatMacroValue(combinedTotals.protein, blockWeightKg),
         dailyTargets.protein,
         proteinPercentage,
         MACRO_TYPES.PROTEIN
@@ -89,7 +94,7 @@ export class MacrosDashboard {
       this.createMetricCard(
         this.dashboardContent,
         t('table.headers.fat'),
-        formatGrams(combinedTotals.fat),
+        this.formatMacroValue(combinedTotals.fat, blockWeightKg),
         dailyTargets.fat,
         fatPercentage,
         MACRO_TYPES.FAT
@@ -97,7 +102,7 @@ export class MacrosDashboard {
       this.createMetricCard(
         this.dashboardContent,
         t('table.headers.carbs'),
-        formatGrams(combinedTotals.carbs),
+        this.formatMacroValue(combinedTotals.carbs, blockWeightKg),
         dailyTargets.carbs,
         carbsPercentage,
         MACRO_TYPES.CARBS
@@ -135,6 +140,16 @@ export class MacrosDashboard {
     } catch (error) {
       this.plugin.logger.error('Error creating dashboard:', error);
     }
+  }
+
+  /**
+   * Format a macro gram value, appending the grams-per-kg value when a valid
+   * body weight is available.
+   */
+  private formatMacroValue(grams: number, kg: number | null): string {
+    const perKg = formatGramsPerKg(grams, kg);
+    const base = formatGrams(grams);
+    return perKg !== null ? `${base} · ${perKg} ${t('units.gPerKg')}` : base;
   }
 
   private saveCollapsedState(isCollapsed: boolean): void {

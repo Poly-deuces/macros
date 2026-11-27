@@ -23,6 +23,9 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   dailyProteinTarget: 150,
   dailyFatTarget: 65,
   dailyCarbsTarget: 250,
+  // Default body weight (kg) used for grams-per-kg displays and as the initial
+  // daily snapshot. Null until the user configures a value (hides g/kg).
+  defaultBodyWeightKg: null,
   showSummaryRows: false,
   disableTooltips: false,
   showCellPercentages: false,
