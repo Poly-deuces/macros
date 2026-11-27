@@ -464,6 +464,7 @@ export const zhCNTranslations: LocaleData = {
       addMeal: '+ 添加餐食',
       addFood: '+ 添加食物',
       added: '✓ 已添加',
+      addingTo: '添加到：{meal}',
     },
   },
   table: {

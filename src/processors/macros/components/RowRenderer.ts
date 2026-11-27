@@ -130,7 +130,9 @@ class DeleteConfirmationModal extends Modal {
 
 export class RowRenderer {
   private plugin: MacrosPlugin;
-  private removeCallback: ((macroLine: string) => Promise<void>) | null = null;
+  private removeCallback:
+    | ((macroLine: string, occurrenceOrdinal?: number) => Promise<void>)
+    | null = null;
   private updateQuantityCallback:
     | ((
         macroLine: string,
@@ -145,7 +147,9 @@ export class RowRenderer {
     this.plugin = plugin;
   }
 
-  setRemoveCallback(callback: (macroLine: string) => Promise<void>): void {
+  setRemoveCallback(
+    callback: (macroLine: string, occurrenceOrdinal?: number) => Promise<void>
+  ): void {
     this.removeCallback = callback;
   }
 
@@ -221,7 +225,8 @@ export class RowRenderer {
     row: MacroRow,
     macrosId: string,
     isMealItem = false,
-    containerName = ''
+    containerName = '',
+    occurrenceOrdinal = 0
   ): void {
     const contextMenuHandler = (e: Event) => {
       const mouseEvent = e as MouseEvent;
@@ -261,7 +266,7 @@ export class RowRenderer {
         },
         // Add remove callback for mobile
         async () => {
-          await this.handleRemoveItem(row, isMealItem, containerName);
+          await this.handleRemoveItem(row, isMealItem, containerName, occurrenceOrdinal);
         },
         isMealItem,
         containerName
@@ -383,13 +388,14 @@ export class RowRenderer {
   private async handleRemoveItem(
     row: MacroRow,
     isMealItem: boolean,
-    containerName: string
+    containerName: string,
+    occurrenceOrdinal = 0
   ): Promise<void> {
     try {
       if (isMealItem) {
-        await this.onRemoveMealItem(containerName, row.name, row.macroLine);
+        await this.onRemoveMealItem(containerName, row.macroLine, occurrenceOrdinal);
       } else {
-        await this.onRemove(row.macroLine);
+        await this.onRemove(row.macroLine, occurrenceOrdinal);
       }
 
       const itemDescription = isMealItem
@@ -399,6 +405,13 @@ export class RowRenderer {
     } catch (error) {
       this.plugin.logger.error('Error removing item:', error);
       new Notice(t('notifications.itemRemoveError', { error: (error as Error).message }));
+      // The rendered rows are stale (file changed or the item is already gone).
+      // Refresh so the table reflects the on-disk state instead of mis-deleting.
+      try {
+        await this.plugin.forceCompleteReload();
+      } catch (refreshError) {
+        this.plugin.logger.error('Error refreshing after failed removal:', refreshError);
+      }
     }
   }
 
@@ -443,14 +456,19 @@ export class RowRenderer {
   /**
    * Shows the delete confirmation modal (kept for desktop and explicit delete actions)
    */
-  private showDeleteConfirmation(row: MacroRow, isMealItem: boolean, containerName: string): void {
+  private showDeleteConfirmation(
+    row: MacroRow,
+    isMealItem: boolean,
+    containerName: string,
+    occurrenceOrdinal = 0
+  ): void {
     const modal = new DeleteConfirmationModal(
       this.plugin,
       row.name,
       isMealItem,
       containerName,
       async () => {
-        await this.handleRemoveItem(row, isMealItem, containerName);
+        await this.handleRemoveItem(row, isMealItem, containerName, occurrenceOrdinal);
       },
       () => {
         // Cancel action
@@ -468,7 +486,8 @@ export class RowRenderer {
     container: HTMLElement,
     isMealItem: boolean,
     containerName: string,
-    row: MacroRow
+    row: MacroRow,
+    occurrenceOrdinal = 0
   ): HTMLElement | null {
     if (this.isMobileDevice()) {
       return null; // Don't create button on mobile
@@ -491,16 +510,17 @@ export class RowRenderer {
       const mouseEvent = e as MouseEvent;
       mouseEvent.stopPropagation();
 
-      // Show confirmation modal on desktop
-      this.showDeleteConfirmation(row, isMealItem, cleanContainerName);
+      // Show confirmation modal on desktop. Pass the FULL container identity
+      // (name + timestamp + comment) so deletion targets the exact record.
+      this.showDeleteConfirmation(row, isMealItem, containerName, occurrenceOrdinal);
     });
 
     return removeBtn;
   }
 
-  async onRemove(macroLine: string): Promise<void> {
+  async onRemove(macroLine: string, occurrenceOrdinal = 0): Promise<void> {
     if (this.removeCallback) {
-      await this.removeCallback(macroLine);
+      await this.removeCallback(macroLine, occurrenceOrdinal);
     }
   }
 
@@ -525,13 +545,15 @@ export class RowRenderer {
   }
 
   /**
-   * Remove a meal/group item by modifying the macros block with clean names
-   * FIX: Use underscore prefix for unused parameter
+   * Remove a meal/group item by modifying the macros block. The target record is
+   * located by its FULL container identity (name + timestamp + comment) and its
+   * full item line text + occurrence ordinal, so identical entries are handled
+   * precisely and same-name meals at different timestamps are not conflated.
    */
   async onRemoveMealItem(
     containerName: string,
-    foodName: string,
-    _macroLine: string
+    macroLine: string,
+    occurrenceOrdinal = 0
   ): Promise<void> {
     if (!this.plugin.dataManager.getActiveFile()) {
       new Notice(t('errors.noActiveFile'));
@@ -557,15 +579,13 @@ export class RowRenderer {
         let foundId: string | null = null;
         let match: RegExpExecArray | null = null;
 
-        const cleanContainerName = this.extractCleanName(containerName);
-
         while ((match = regex.exec(content)) !== null) {
           const blockContent = match[2];
           if (
-            blockContent.includes(`meal:${cleanContainerName}`) ||
-            blockContent.includes(`meal: ${cleanContainerName}`) ||
-            blockContent.includes(`group:${cleanContainerName}`) ||
-            blockContent.includes(`group: ${cleanContainerName}`)
+            blockContent.includes(`meal:${containerName}`) ||
+            blockContent.includes(`meal: ${containerName}`) ||
+            blockContent.includes(`group:${containerName}`) ||
+            blockContent.includes(`group: ${containerName}`)
           ) {
             foundId = match[1];
             break;
@@ -573,13 +593,12 @@ export class RowRenderer {
         }
 
         if (!foundId) {
-          throw new Error(t('errors.macrosBlockNotFound', { mealName: cleanContainerName }));
+          throw new Error(t('errors.macrosBlockNotFound', { mealName: containerName }));
         }
 
-        await this.removeMealItemFromBlock(foundId, cleanContainerName, foodName);
+        await this.removeMealItemFromBlock(foundId, containerName, macroLine, occurrenceOrdinal);
       } else {
-        const cleanContainerName = this.extractCleanName(containerName);
-        await this.removeMealItemFromBlock(macrosId, cleanContainerName, foodName);
+        await this.removeMealItemFromBlock(macrosId, containerName, macroLine, occurrenceOrdinal);
       }
 
       await this.plugin.forceCompleteReload();
@@ -590,12 +609,15 @@ export class RowRenderer {
   }
 
   /**
-   * Remove a specific food item from a meal/group in the macros block with clean names
+   * Remove a specific food item from a meal/group in the macros block.
+   * Matches the container by its full identity and the item by its full line
+   * text + occurrence ordinal (no name-only fallback).
    */
   private async removeMealItemFromBlock(
     macrosId: string,
     containerName: string,
-    foodName: string
+    macroLine: string,
+    occurrenceOrdinal = 0
   ): Promise<void> {
     const context = await this.plugin.dataManager.getDocumentContext(macrosId);
 
@@ -603,6 +625,7 @@ export class RowRenderer {
       throw new Error(t('errors.noMacrosData'));
     }
 
+    // Locate the container by FULL identity (name + timestamp + comment).
     const containerLineIndex = context.allLines.findIndex((line) => {
       const trimmedLine = line.trim();
       if (
@@ -616,9 +639,7 @@ export class RowRenderer {
         ? trimmedLine.substring(5).trim()
         : trimmedLine.substring(6).trim();
 
-      const cleanExtractedName = this.extractCleanName(extractedContainerName);
-
-      return cleanExtractedName.toLowerCase() === containerName.toLowerCase();
+      return extractedContainerName.toLowerCase() === containerName.toLowerCase();
     });
 
     if (containerLineIndex === -1) {
@@ -627,17 +648,19 @@ export class RowRenderer {
 
     const updatedLines = [...context.allLines];
     let i = containerLineIndex + 1;
+    let seen = 0;
     let itemRemoved = false;
 
     while (i < context.allLines.length && context.allLines[i].trim().startsWith('-')) {
-      const line = context.allLines[i].trim();
-      const itemText = line.substring(1).trim();
-      const itemFoodName = this.extractFoodName(itemText);
+      const itemText = context.allLines[i].trim().substring(1).trim();
 
-      if (itemFoodName.toLowerCase() === foodName.toLowerCase()) {
-        updatedLines.splice(i, 1);
-        itemRemoved = true;
-        break;
+      if (itemText === macroLine) {
+        if (seen === occurrenceOrdinal) {
+          updatedLines.splice(i, 1);
+          itemRemoved = true;
+          break;
+        }
+        seen++;
       }
 
       i++;
@@ -645,7 +668,10 @@ export class RowRenderer {
 
     if (!itemRemoved) {
       throw new Error(
-        t('errors.foodItemNotFound', { foodName: foodName, mealName: containerName })
+        t('errors.foodItemNotFound', {
+          foodName: this.extractFoodName(macroLine),
+          mealName: containerName,
+        })
       );
     }
 
@@ -678,9 +704,18 @@ export class RowRenderer {
         group.macroLine.toLowerCase().startsWith('group:'));
     const containerName = isMealItem ? group.name : '';
 
+    // Compute the occurrence ordinal of this row among rows with an identical
+    // macro line within the same group. Used to delete the exact record when two
+    // entries are byte-for-byte identical (e.g. two "Milk:250g" lines).
+    const rowIndex = group.rows.indexOf(row);
+    const occurrenceOrdinal =
+      rowIndex <= 0
+        ? 0
+        : group.rows.slice(0, rowIndex).filter((r) => r.macroLine === row.macroLine).length;
+
     // Set up context menu for food items (if macrosId is provided)
     if (macrosId) {
-      this.setupFoodItemContextMenu(r, row, macrosId, isMealItem, containerName);
+      this.setupFoodItemContextMenu(r, row, macrosId, isMealItem, containerName, occurrenceOrdinal);
     }
 
     // UPDATED: Set up unified long press (only for items that can be removed)
@@ -739,6 +774,21 @@ export class RowRenderer {
 
       safeAttachTooltip(commentIcon, comment, this.plugin);
       nameContentDiv.addClass('has-comment-icon');
+    }
+
+    // Explicit per-row delete button (desktop). On mobile, long-press + context
+    // menu remain the way to remove items.
+    if (macrosId && (!group.macroLine || isMealItem)) {
+      const removeBtn = this.createDesktopRemoveButton(
+        iconsContainer,
+        isMealItem,
+        containerName,
+        row,
+        occurrenceOrdinal
+      );
+      if (removeBtn) {
+        nameContentDiv.addClass('has-remove-button');
+      }
     }
 
     // Better truncation detection and tooltip handling

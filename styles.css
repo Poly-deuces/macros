@@ -3002,6 +3002,24 @@ tr[data-macro-line]:hover {
   line-height: 1.4;
 }
 
+.enhanced-add-to-macros-modal .target-meal-banner {
+  display: flex;
+  justify-content: center;
+  margin: -0.5rem 0 1rem 0;
+}
+
+.enhanced-add-to-macros-modal .target-meal-banner-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  background-color: var(--background-modifier-hover);
+  color: var(--text-accent);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
 .enhanced-add-to-macros-modal .macros-search-container {
   margin-bottom: 1.5rem;
 }

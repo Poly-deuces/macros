@@ -12,6 +12,7 @@ import { MacrosDashboard } from '../dashboard';
 import { GroupRenderer } from './GroupRenderer';
 import { appendMicronutrientSection } from './MicronutrientRenderer';
 import { processLinesIntoGroups } from '../utils/group-utils';
+import { t } from '../../../lang/I18nManager';
 import { Component, Notice, debounce, TFile } from 'obsidian';
 
 /**
@@ -243,7 +244,8 @@ export class MacrosTableRenderer {
       groups,
       combinedTotals,
       dailyTargets,
-      async (macroLine) => await this.removeMacroLine(macroLine),
+      async (macroLine, occurrenceOrdinal) =>
+        await this.removeMacroLine(macroLine, occurrenceOrdinal),
       async (macroLine, newQuantity, isMealItem, mealName) =>
         await this.updateMacroLineQuantity(macroLine, newQuantity, isMealItem, mealName),
       this.id || '' // Pass macrosId for comment functionality
@@ -418,7 +420,7 @@ export class MacrosTableRenderer {
    * SIMPLIFIED: No multiplier logic
    * @param macroLine The line to remove
    */
-  private async removeMacroLine(macroLine: string): Promise<void> {
+  private async removeMacroLine(macroLine: string, occurrenceOrdinal = 0): Promise<void> {
     if (this.updateInProgress) {
       new Notice('Update already in progress, please wait...');
       return;
@@ -427,8 +429,6 @@ export class MacrosTableRenderer {
     this.updateInProgress = true;
 
     try {
-      const foodName = this.extractFoodName(macroLine);
-
       if (!this.id) {
         throw new Error('No macros ID available for operation');
       }
@@ -440,38 +440,56 @@ export class MacrosTableRenderer {
       }
 
       let newLines: string[] = [];
+      let removed = false;
 
       if (macroLine.toLowerCase().startsWith('meal:')) {
-        // For meal lines, remove the entire meal section
-        // SIMPLIFIED: Just find meal by name, no multiplier matching
-        const mealName = macroLine.substring(5).trim();
-
+        // Remove the entire meal section, matched by its FULL line text so that
+        // same-name meals at different timestamps are not conflated.
         const mealLineIndex = context.allLines.findIndex(
-          (l) =>
-            l.toLowerCase().startsWith('meal:') &&
-            l.substring(5).trim().toLowerCase() === mealName.toLowerCase()
+          (l) => l.trim().toLowerCase() === macroLine.trim().toLowerCase()
         );
 
         if (mealLineIndex === -1) {
-          throw new Error('Meal not found');
+          throw new Error(t('errors.mealNotFound', { mealName: macroLine.substring(5).trim() }));
         }
 
         // Remove meal line and all its bullet points
         newLines = context.allLines.slice(0, mealLineIndex);
         let j = mealLineIndex + 1;
-        while (j < context.allLines.length && context.allLines[j].startsWith('-')) {
+        while (j < context.allLines.length && context.allLines[j].trim().startsWith('-')) {
           j++;
         }
         newLines = newLines.concat(context.allLines.slice(j));
+        removed = true;
       } else {
-        // For food items, filter based on the food name
-        newLines = context.allLines.filter((line) => {
-          if (line.startsWith('-') || line.toLowerCase().startsWith('meal:')) {
-            return true; // Keep all meal-related lines
+        // For standalone food items, remove exactly ONE matching line by full
+        // text + occurrence ordinal (never name-only, which could delete several).
+        let seen = 0;
+        for (const line of context.allLines) {
+          if (line.trim().startsWith('-') || line.toLowerCase().startsWith('meal:')) {
+            newLines.push(line);
+            continue;
           }
-          const lineFoodName = this.extractFoodName(line);
-          return lineFoodName.toLowerCase() !== foodName.toLowerCase();
-        });
+
+          if (!removed && line.trim() === macroLine.trim()) {
+            if (seen === occurrenceOrdinal) {
+              removed = true; // skip this line (delete it)
+              continue;
+            }
+            seen++;
+          }
+
+          newLines.push(line);
+        }
+      }
+
+      if (!removed) {
+        throw new Error(
+          t('errors.foodItemNotFound', {
+            foodName: this.extractFoodName(macroLine),
+            mealName: '',
+          })
+        );
       }
 
       const success = await this.plugin.dataManager.updateMacrosBlock(this.id, newLines);
@@ -486,6 +504,12 @@ export class MacrosTableRenderer {
     } catch (error) {
       this.plugin.logger.error('Error removing macro line:', error);
       new Notice(`Error removing item: ${(error as Error).message || 'Unknown error'}`);
+      // Refresh so the table reflects the on-disk state after a failed removal.
+      try {
+        await this.plugin.forceCompleteReload();
+      } catch (refreshError) {
+        this.plugin.logger.error('Error refreshing after failed removal:', refreshError);
+      }
     } finally {
       this.updateInProgress = false;
     }

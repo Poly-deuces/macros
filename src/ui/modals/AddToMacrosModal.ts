@@ -33,6 +33,7 @@ export class AddToMacrosModal extends Modal {
   onDone: () => Promise<void>;
   selectedItems: string[] = [];
   private component: Component;
+  private targetMealName: string | null = null;
 
   // UI elements
   private searchInput!: HTMLInputElement;
@@ -59,11 +60,18 @@ export class AddToMacrosModal extends Modal {
   private filteredFoods: FoodItemData[] = [];
   private filteredGroupFoods: FoodItemData[] = [];
 
-  constructor(app: App, plugin: MacrosPlugin, tableId: string, onDone: () => Promise<void>) {
+  constructor(
+    app: App,
+    plugin: MacrosPlugin,
+    tableId: string,
+    onDone: () => Promise<void>,
+    targetMealName?: string
+  ) {
     super(app);
     this.plugin = plugin;
     this.tableId = tableId;
     this.onDone = onDone;
+    this.targetMealName = targetMealName ?? null;
     this.component = new Component();
   }
 
@@ -77,8 +85,12 @@ export class AddToMacrosModal extends Modal {
 
       // Create the interface
       this.createHeader();
+      if (this.targetMealName) {
+        this.createTargetMealBanner();
+      }
       this.createSearchBar();
       this.createTabsAndContent();
+      this.lockTargetMeal();
       this.createSelectedItemsSection();
       this.createActionButtons();
 
@@ -227,6 +239,32 @@ export class AddToMacrosModal extends Modal {
       text: t('meals.addTo.description'),
       cls: 'modal-description macros-modal-description',
     });
+  }
+
+  private createTargetMealBanner(): void {
+    if (!this.targetMealName) return;
+    const banner = this.contentEl.createDiv({ cls: 'target-meal-banner' });
+    banner.createSpan({
+      cls: 'target-meal-banner-label',
+      text: t('meals.addTo.addingTo', { meal: this.targetMealName }),
+    });
+  }
+
+  /**
+   * In locked (target-meal) mode, only individual foods are relevant: hide the
+   * meal-template and group-creation tabs and show the foods tab.
+   */
+  private lockTargetMeal(): void {
+    if (!this.targetMealName) return;
+
+    this.mealsTab?.addClass('macros-u-hidden');
+    this.groupTab?.addClass('macros-u-hidden');
+    this.mealsContainer?.addClass('macros-u-hidden');
+    this.groupContainer?.addClass('macros-u-hidden');
+
+    if (!this.foodsTab?.classList.contains('active')) {
+      this.switchTab('foods');
+    }
   }
 
   private createSearchBar(): void {
@@ -1077,21 +1115,34 @@ export class AddToMacrosModal extends Modal {
   private async handleConfirm(): Promise<void> {
     const allItemsToAdd: string[] = [];
 
-    // Add regular selected items
-    allItemsToAdd.push(...this.selectedItems);
+    if (this.targetMealName) {
+      // Locked target meal: route all selected items into this specific meal.
+      if (this.selectedItems.length > 0) {
+        allItemsToAdd.push(`interactive:group:${this.targetMealName}`);
+        this.selectedItems.forEach((item) => {
+          const cleanItem = item.startsWith('interactive:')
+            ? item.substring('interactive:'.length)
+            : item;
+          allItemsToAdd.push(`interactive:- ${cleanItem}`);
+        });
+      }
+    } else {
+      // Add regular selected items
+      allItemsToAdd.push(...this.selectedItems);
 
-    // Add group if it has content - Proper group name handling
-    if (this.groupSelectedItems.length > 0 && this.groupNameInput.value.trim()) {
-      const groupName = this.groupNameInput.value.trim();
+      // Add group if it has content - Proper group name handling
+      if (this.groupSelectedItems.length > 0 && this.groupNameInput.value.trim()) {
+        const groupName = this.groupNameInput.value.trim();
 
-      // Add the group header with proper syntax
-      allItemsToAdd.push(`interactive:group:${groupName}`);
+        // Add the group header with proper syntax
+        allItemsToAdd.push(`interactive:group:${groupName}`);
 
-      // Add all group items as bullet points with proper formatting
-      this.groupSelectedItems.forEach((item) => {
-        // The item already contains the food name and quantity, just add the bullet prefix
-        allItemsToAdd.push(`interactive:- ${item}`);
-      });
+        // Add all group items as bullet points with proper formatting
+        this.groupSelectedItems.forEach((item) => {
+          // The item already contains the food name and quantity, just add the bullet prefix
+          allItemsToAdd.push(`interactive:- ${item}`);
+        });
+      }
     }
 
     if (allItemsToAdd.length === 0) return;

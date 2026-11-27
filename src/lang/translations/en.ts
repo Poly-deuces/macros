@@ -489,6 +489,7 @@ export const enTranslations: LocaleData = {
       addMeal: '+ Add meal',
       addFood: '+ Add food',
       added: '✓ Added',
+      addingTo: 'Adding to: {meal}',
     },
   },
   table: {

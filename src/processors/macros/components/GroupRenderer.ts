@@ -10,6 +10,7 @@ import {
 } from '../../../utils';
 import { RowRenderer } from './RowRenderer';
 import { ContextMenuManager, CommentTarget } from '../../../ui/modals/ContextMenuManager';
+import { AddToMacrosModal } from '../../../ui';
 import { Notice } from 'obsidian';
 import { t } from '../../../lang/I18nManager';
 import { formatCalories } from '../../../utils/formatters';
@@ -42,7 +43,7 @@ export class GroupRenderer {
     groups: Group[],
     combinedTotals: MacroTotals,
     dailyTargets: DailyTargets,
-    onRemoveMacroLine: (macroLine: string) => Promise<void>,
+    onRemoveMacroLine: (macroLine: string, occurrenceOrdinal?: number) => Promise<void>,
     onUpdateQuantity: (
       macroLine: string,
       newQuantity: number,
@@ -278,6 +279,34 @@ export class GroupRenderer {
 
       this.plugin.registerDomListener(removeBtn, 'click', (e) => void removeBtnHandler(e));
       leftContent.appendChild(removeBtn);
+    }
+
+    // Per-meal add button: opens the "Add to Macros" modal pre-targeted to this
+    // exact meal. Pass the FULL identity (group.name includes timestamp/comment)
+    // so same-name meals at different timestamps stay distinct during merge.
+    if (group.macroLine && group.macroLine.toLowerCase().startsWith('meal:')) {
+      const addBtn = createSpan({
+        cls: `${CLASS_NAMES.TABLE.CONTROL_ICON} ${CLASS_NAMES.ICONS.ADD}`,
+        text: '+',
+      });
+      attachTooltip(addBtn, t('meals.addTo.addingTo', { meal: displayName }));
+
+      this.plugin.registerDomListener(addBtn, 'click', (e: Event) => {
+        const mouseEvent = e as MouseEvent;
+        mouseEvent.stopPropagation();
+
+        new AddToMacrosModal(
+          this.plugin.app,
+          this.plugin,
+          macrosId,
+          async () => {
+            await this.plugin.updateMacrosCodeBlock();
+          },
+          group.name
+        ).open();
+      });
+
+      leftContent.appendChild(addBtn);
     }
 
     const toggleSpan = createSpan({
