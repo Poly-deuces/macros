@@ -69,9 +69,6 @@ export class MacrosDashboard {
       this.dashboardContent.dataset.dashboardId = this.id;
 
       const caloriePercentage = (combinedTotals.calories / dailyTargets.calories) * 100;
-      const proteinPercentage = (combinedTotals.protein / dailyTargets.protein) * 100;
-      const fatPercentage = (combinedTotals.fat / dailyTargets.fat) * 100;
-      const carbsPercentage = (combinedTotals.carbs / dailyTargets.carbs) * 100;
 
       // FIXED: Pass raw calorie value for accurate tooltip calculation
       this.createMetricCard(
@@ -83,28 +80,23 @@ export class MacrosDashboard {
         MACRO_TYPES.CALORIES,
         combinedTotals.calories // Pass the raw kcal value
       );
-      this.createMetricCard(
+      // Macros: actual intake (g + g/kg) only — no target / progress / remaining.
+      this.createMacroCard(
         this.dashboardContent,
         t('table.headers.protein'),
         this.formatMacroValue(combinedTotals.protein, blockWeightKg),
-        dailyTargets.protein,
-        proteinPercentage,
         MACRO_TYPES.PROTEIN
       );
-      this.createMetricCard(
+      this.createMacroCard(
         this.dashboardContent,
         t('table.headers.fat'),
         this.formatMacroValue(combinedTotals.fat, blockWeightKg),
-        dailyTargets.fat,
-        fatPercentage,
         MACRO_TYPES.FAT
       );
-      this.createMetricCard(
+      this.createMacroCard(
         this.dashboardContent,
         t('table.headers.carbs'),
         this.formatMacroValue(combinedTotals.carbs, blockWeightKg),
-        dailyTargets.carbs,
-        carbsPercentage,
         MACRO_TYPES.CARBS
       );
 
@@ -150,6 +142,24 @@ export class MacrosDashboard {
     const perKg = formatGramsPerKg(grams, kg);
     const base = formatGrams(grams);
     return perKg !== null ? `${base} · ${perKg} ${t('units.gPerKg')}` : base;
+  }
+
+  /**
+   * Render a macro intake card showing only actual intake (g + g/kg) — no
+   * target, completion percentage, progress bar or remaining value.
+   */
+  private createMacroCard(
+    container: HTMLElement,
+    label: string,
+    value: string,
+    macroType: string
+  ): void {
+    const card = container.createDiv({
+      cls: `${CLASS_NAMES.DASHBOARD.METRIC_CARD} macroscalc-metric-card ${macroType}-card`,
+    });
+    card.createDiv({ cls: CLASS_NAMES.DASHBOARD.METRIC_LABEL, text: label });
+    const valueContainer = card.createDiv({ cls: CLASS_NAMES.DASHBOARD.METRIC_VALUE_CONTAINER });
+    valueContainer.createDiv({ cls: CLASS_NAMES.DASHBOARD.METRIC_VALUE, text: value });
   }
 
   private saveCollapsedState(isCollapsed: boolean): void {

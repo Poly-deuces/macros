@@ -9,7 +9,24 @@ import {
   MICRONUTRIENT_MAP,
   formatMicroAmount,
 } from '../utils/nutrition/micronutrients';
-import { isWeightLine, serializeWeightLine, isValidBodyWeight } from '../processors/macros/weight';
+import {
+  isWeightLine,
+  serializeWeightLine,
+  isValidBodyWeight,
+  extractWeightFromLines,
+} from '../processors/macros/weight';
+import {
+  computeEnergyOnWeightChange,
+  computeEnergyOnActiveEdit,
+  extractRestingEnergyFromLines,
+  extractActiveEnergyFromLines,
+  serializeEnergyLine,
+  resolveDailyCalorieTarget,
+  RESTING_ENERGY_KEY,
+  ACTIVE_ENERGY_KEY,
+  isRestingEnergyLine,
+  isActiveEnergyLine,
+} from '../processors/macros/energyTarget';
 import {
   parseMacrosContent,
   mergeMacrosStructures,
@@ -235,17 +252,12 @@ export class DataManager {
   }
 
   /**
-   * Set the body-weight snapshot for a macros block.
-   *
-   * Always writes exactly one `weight:` line (removing any pre-existing ones) so
-   * a block can never hold more than one weight. The serialized block keeps
-   * `id:` as the first line and `weight:` immediately after it.
-   *
-   * @param id The macros block ID.
-   * @param weightKg A strictly valid positive weight in kg.
-   * @returns Whether the update succeeded.
+   * Set the body-weight snapshot for a macros block, recomputing the energy
+   * snapshot in automatic mode. In manual mode (or when the resting energy
+   * cannot be computed), the existing `resting_energy` / `active_energy`
+   * snapshots are preserved untouched.
    */
-  async setBlockWeight(id: string, weightKg: number): Promise<boolean> {
+  async setBlockWeightAndEnergy(id: string, weightKg: number): Promise<boolean> {
     if (!isValidBodyWeight(weightKg)) {
       throw new Error('Invalid body weight');
     }
@@ -255,11 +267,138 @@ export class DataManager {
       return false;
     }
 
-    // Remove any existing weight: lines (ensure at most one), keep everything else.
-    const lines = context.allLines.filter((line) => !isWeightLine(line));
-    lines.unshift(serializeWeightLine(weightKg));
+    const s = this.plugin.settings;
+    const wOld = extractWeightFromLines(context.allLines);
+    const restingOld = extractRestingEnergyFromLines(context.allLines);
+    const activeOld = extractActiveEnergyFromLines(context.allLines);
 
-    return this.updateMacrosBlock(id, lines);
+    const energy = computeEnergyOnWeightChange(
+      {
+        mode: s.calorieTargetMode ?? 'manual',
+        sex: s.sex ?? 'male',
+        heightCm: s.heightCm ?? 0,
+        dateOfBirth: s.dateOfBirth ?? '',
+        defaultActiveEnergy: s.defaultActiveEnergy ?? 0,
+        blockId: id,
+        wOld,
+        restingOld,
+        activeOld,
+      },
+      weightKg
+    );
+
+    return this.writeBlockMetadata(id, context.allLines, {
+      weight: weightKg,
+      resting: energy.resting,
+      active: energy.active,
+    });
+  }
+
+  /** Set the active-energy snapshot (and, in automatic mode, initialise resting if missing). */
+  async setBlockActiveEnergy(id: string, activeEnergy: number): Promise<boolean> {
+    if (!Number.isFinite(activeEnergy) || activeEnergy < 0) {
+      throw new Error('Invalid active energy');
+    }
+
+    const context = await this.getDocumentContext(id);
+    if (!context) {
+      return false;
+    }
+
+    const s = this.plugin.settings;
+    const weightKg = extractWeightFromLines(context.allLines) ?? s.defaultBodyWeightKg ?? null;
+    const restingOld = extractRestingEnergyFromLines(context.allLines);
+
+    const energy = computeEnergyOnActiveEdit(
+      {
+        mode: s.calorieTargetMode ?? 'manual',
+        sex: s.sex ?? 'male',
+        heightCm: s.heightCm ?? 0,
+        dateOfBirth: s.dateOfBirth ?? '',
+        blockId: id,
+        weightKg,
+        restingOld,
+      },
+      activeEnergy
+    );
+
+    return this.writeBlockMetadata(id, context.allLines, {
+      weight: null,
+      resting: energy.resting,
+      active: activeEnergy,
+    });
+  }
+
+  /** Reset the active-energy snapshot to the current default from settings. */
+  async resetBlockActiveEnergy(id: string): Promise<boolean> {
+    return this.setBlockActiveEnergy(id, this.plugin.settings.defaultActiveEnergy ?? 0);
+  }
+
+  /**
+   * Resolve the aggregate daily calorie target for a set of macros block ids
+   * (used by the multi-day macroscalc view). In manual mode this returns the
+   * fixed target unchanged; in automatic mode it sums each block's resolved
+   * daily target (snapshot sum, falling back to the manual target per block).
+   */
+  async resolveAggregateCalorieTarget(ids: string[]): Promise<number> {
+    const s = this.plugin.settings;
+    if ((s.calorieTargetMode ?? 'manual') === 'manual') {
+      return s.dailyCaloriesTarget;
+    }
+    let total = 0;
+    for (const id of ids) {
+      const lines = await this.getFullMacrosData(id);
+      if (!lines || lines.length === 0) {
+        total += s.dailyCaloriesTarget;
+        continue;
+      }
+      const resting = extractRestingEnergyFromLines(lines);
+      const active = extractActiveEnergyFromLines(lines);
+      total += resolveDailyCalorieTarget('automatic', s.dailyCaloriesTarget, resting, active);
+    }
+    return total;
+  }
+
+  /**
+   * Rebuild a block's metadata lines in canonical order (`weight`, then
+   * `resting_energy`, then `active_energy`, then content). A `null` value means
+   * "preserve the existing line"; a number replaces it. Content lines are kept
+   * verbatim.
+   */
+  private async writeBlockMetadata(
+    id: string,
+    lines: string[],
+    spec: { weight: number | null; resting: number | null; active: number | null }
+  ): Promise<boolean> {
+    const out: string[] = [];
+
+    if (spec.weight !== null) {
+      out.push(serializeWeightLine(spec.weight));
+    } else {
+      const existing = lines.find((l) => isWeightLine(l));
+      if (existing) out.push(existing);
+    }
+
+    if (spec.resting !== null) {
+      out.push(serializeEnergyLine(RESTING_ENERGY_KEY, spec.resting));
+    } else {
+      const existing = lines.find((l) => isRestingEnergyLine(l));
+      if (existing) out.push(existing);
+    }
+
+    if (spec.active !== null) {
+      out.push(serializeEnergyLine(ACTIVE_ENERGY_KEY, spec.active));
+    } else {
+      const existing = lines.find((l) => isActiveEnergyLine(l));
+      if (existing) out.push(existing);
+    }
+
+    for (const line of lines) {
+      if (isWeightLine(line) || isRestingEnergyLine(line) || isActiveEnergyLine(line)) continue;
+      out.push(line);
+    }
+
+    return this.updateMacrosBlock(id, out);
   }
 
   /**

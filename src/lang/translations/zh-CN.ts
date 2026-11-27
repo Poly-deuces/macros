@@ -48,7 +48,7 @@ export const zhCNTranslations: LocaleData = {
       folderDesc: '用于保存带有食物营养数据的 .md 文件的位置',
     },
     targets: {
-      title: '每日营养目标',
+      title: '每日热量目标',
       manualTitle: '手动目标设置',
       templates: {
         title: '宏量模板',
@@ -102,6 +102,20 @@ export const zhCNTranslations: LocaleData = {
       bodyWeight: '默认体重',
       bodyWeightDesc:
         '你的默认体重（公斤）。用于 g/kg 显示，并作为每日初始快照。留空则不显示 g/kg。',
+      calorieTargetMode: '热量目标模式',
+      calorieTargetModeDesc:
+        '手动使用下方固定热量目标；自动使用 Mifflin–St Jeor 公式计算基础代谢并加上活动能量。',
+      calorieModeManual: '手动',
+      calorieModeAutomatic: '自动',
+      defaultActiveEnergy: '默认活动能量（kcal）',
+      defaultActiveEnergyDesc: '用于自动模式下为新记录初始化每日活动能量快照。',
+      sex: '性别',
+      sexMale: '男',
+      sexFemale: '女',
+      dateOfBirth: '出生日期',
+      dateOfBirthDesc: '用于根据每日记录计算年龄。格式：YYYY-MM-DD。',
+      heightCm: '身高（cm）',
+      heightCmDesc: '用于 Mifflin–St Jeor 公式。',
     },
     display: {
       title: '显示',
@@ -509,6 +523,10 @@ export const zhCNTranslations: LocaleData = {
     bodyWeight: '体重',
     bodyWeightInvalid: '体重无效。请输入一个正数（公斤）。',
     bodyWeightError: '无法保存体重。',
+    activeEnergy: '活动能量',
+    activeEnergyInvalid: '活动能量无效。请输入一个非负数（kcal）。',
+    activeEnergyError: '无法保存活动能量。',
+    resetActiveEnergy: '将活动能量重置为默认值',
     headers: {
       food: '食物',
       serving: '份量',

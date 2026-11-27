@@ -12,49 +12,56 @@ function individual(foodName: string, quantity: number): NewItemsStructure {
 }
 
 describe('parseMacrosContent', () => {
-  it('recognises weight: as metadata, never as a food record', () => {
-    const structure = parseMacrosContent('weight: 80\nmeal: Breakfast\n- Milk:250g\nOatmeal:50g');
+  it('captures metadata (weight + energy) verbatim, never as food', () => {
+    const structure = parseMacrosContent(
+      'weight: 80\nresting_energy: 1700\nactive_energy: 300\nmeal: Breakfast\n- Milk:250g\nOatmeal:50g'
+    );
 
-    expect(structure.weight).toBe(80);
+    expect(structure.metadata).toEqual([
+      'weight: 80',
+      'resting_energy: 1700',
+      'active_energy: 300',
+    ]);
     expect(structure.individualItems.has('weight')).toBe(false);
+    expect(structure.individualItems.has('resting_energy')).toBe(false);
+    expect(structure.individualItems.has('active_energy')).toBe(false);
     expect([...structure.meals.keys()]).toEqual(['Breakfast']);
     expect(structure.individualItems.get('Oatmeal')).toBe(50);
   });
 
-  it('skips other metadata (id:) and returns null weight when absent', () => {
+  it('captures id: metadata and skips it as food', () => {
     const structure = parseMacrosContent('id: day1\nmeal: Breakfast\n- Milk:250g');
-
-    expect(structure.weight).toBeNull();
+    expect(structure.metadata).toEqual(['id: day1']);
     expect(structure.individualItems.has('id')).toBe(false);
   });
 
-  it('keeps the first valid weight when multiple weight lines exist', () => {
+  it('preserves metadata order and duplicates verbatim', () => {
     const structure = parseMacrosContent('weight: 80\nweight: 79\nmeal: Breakfast');
-    expect(structure.weight).toBe(80);
+    expect(structure.metadata).toEqual(['weight: 80', 'weight: 79']);
   });
 });
 
 describe('mergeMacrosStructures', () => {
-  it('preserves the existing snapshot and merges new items', () => {
+  it('preserves metadata and merges new items', () => {
     const existing: MacrosStructure = {
       meals: new Map([['Breakfast', new Map([['Milk', 250]])]]),
       individualItems: new Map(),
-      weight: 80,
+      metadata: ['weight: 80', 'resting_energy: 1700', 'active_energy: 300'],
     };
     const merged = mergeMacrosStructures(existing, individual('Oatmeal', 50));
 
-    expect(merged.weight).toBe(80);
+    expect(merged.metadata).toEqual(['weight: 80', 'resting_energy: 1700', 'active_energy: 300']);
     expect(merged.individualItems.get('Oatmeal')).toBe(50);
   });
 
-  it('carries null weight through when the block has no snapshot', () => {
+  it('carries empty metadata through when the block has none', () => {
     const existing: MacrosStructure = {
       meals: new Map(),
       individualItems: new Map(),
-      weight: null,
+      metadata: [],
     };
     const merged = mergeMacrosStructures(existing, individual('Oatmeal', 50));
-    expect(merged.weight).toBeNull();
+    expect(merged.metadata).toEqual([]);
   });
 });
 
@@ -62,20 +69,27 @@ describe('generateMacrosContent', () => {
   const base: MacrosStructure = {
     meals: new Map([['Breakfast', new Map([['Milk', 250]])]]),
     individualItems: new Map([['Oatmeal', 50]]),
-    weight: null,
+    metadata: [],
   };
 
-  it('preserves an existing snapshot regardless of the global default', () => {
-    const structure: MacrosStructure = { ...base, weight: 80 };
+  it('preserves existing metadata regardless of the global default', () => {
+    const structure: MacrosStructure = {
+      ...base,
+      metadata: ['weight: 80', 'resting_energy: 1700', 'active_energy: 300'],
+    };
     const out = generateMacrosContent(structure, 90);
 
     expect(out).toContain('weight: 80');
     expect(out).not.toContain('weight: 90');
+    expect(out).toContain('resting_energy: 1700');
+    expect(out).toContain('active_energy: 300');
   });
 
-  it('seeds the global default when the block has no snapshot', () => {
-    const out = generateMacrosContent(base, 75);
+  it('seeds the global weight default when the block has no weight line', () => {
+    const structure: MacrosStructure = { ...base, metadata: ['resting_energy: 1700'] };
+    const out = generateMacrosContent(structure, 75);
     expect(out).toContain('weight: 75');
+    expect(out).toContain('resting_energy: 1700');
   });
 
   it('omits the weight line when no snapshot and default is null/invalid', () => {
@@ -83,40 +97,31 @@ describe('generateMacrosContent', () => {
     expect(generateMacrosContent(base, 0)).not.toContain('weight:');
   });
 
-  it('emits exactly one weight line, positioned first (after id:)', () => {
-    const structure: MacrosStructure = { ...base, weight: 82.5 };
+  it('emits metadata first, then meals and items', () => {
+    const structure: MacrosStructure = { ...base, metadata: ['weight: 82.5'] };
     const out = generateMacrosContent(structure, 90);
-
-    const weightLines = out.split('\n').filter((l) => l.toLowerCase().startsWith('weight:'));
-    expect(weightLines).toEqual(['weight: 82.5']);
-    expect(out.indexOf('weight:')).toBe(0);
+    const lines = out.split('\n');
+    expect(lines[0]).toBe('weight: 82.5');
+    expect(lines).toContain('meal:Breakfast');
+    expect(lines).toContain('- Milk:250g');
+    expect(lines).toContain('Oatmeal:50g');
   });
 });
 
-describe('full add-food round-trip preserves weight', () => {
-  it('existing snapshot survives parse → merge → generate', () => {
-    const existing = parseMacrosContent('weight: 80\nmeal: Breakfast\n- Milk:250g');
+describe('full add-food round-trip preserves all metadata', () => {
+  it('weight + energy snapshots survive parse → merge → generate', () => {
+    const existing = parseMacrosContent(
+      'weight: 80\nresting_energy: 1700\nactive_energy: 300\nmeal: Breakfast\n- Milk:250g'
+    );
     const merged = mergeMacrosStructures(existing, individual('Oatmeal', 50));
     const out = generateMacrosContent(merged, 90);
 
     expect(out).toContain('weight: 80');
+    expect(out).toContain('resting_energy: 1700');
+    expect(out).toContain('active_energy: 300');
     expect(out).toContain('meal:Breakfast');
     expect(out).toContain('- Milk:250g');
     expect(out).toContain('Oatmeal:50g');
-  });
-
-  it('two independent blocks keep independent snapshots', () => {
-    const day1 = parseMacrosContent('weight: 70\nmeal: Breakfast\n- Milk:250g');
-    const day2 = parseMacrosContent('weight: 90\nmeal: Lunch\n- Rice:200g');
-
-    expect(day1.weight).toBe(70);
-    expect(day2.weight).toBe(90);
-
-    // Changing the default must not affect either snapshot.
-    const out1 = generateMacrosContent(mergeMacrosStructures(day1, individual('Oatmeal', 50)), 99);
-    const out2 = generateMacrosContent(mergeMacrosStructures(day2, individual('Bread', 40)), 99);
-    expect(out1).toContain('weight: 70');
-    expect(out2).toContain('weight: 90');
   });
 });
 

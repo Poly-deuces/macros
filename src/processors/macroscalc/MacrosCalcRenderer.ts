@@ -52,6 +52,7 @@ export class MacrosCalcRenderer {
   private metricsConfigs: MetricConfig[] = [];
   private lastCalculatedTotals: MacroTotals = { calories: 0, protein: 0, fat: 0, carbs: 0 };
   private lastBreakdownData: CalcBreakdown[] = [];
+  private resolvedCalorieTarget: number | null = null;
 
   constructor(plugin: MacrosPlugin, el: HTMLElement, ids: string[]) {
     this.plugin = plugin;
@@ -197,6 +198,11 @@ export class MacrosCalcRenderer {
 
     // Load state from MacrosState
     this.isDashboardCollapsed = this.loadDashboardCollapseState();
+
+    // Resolve the calorie target (manual vs automatic snapshot sum).
+    this.resolvedCalorieTarget = await this.plugin.dataManager.resolveAggregateCalorieTarget(
+      this.ids
+    );
 
     // Create dashboard summary at the top - use the FRESH aggregate data
     this.renderDashboard(fragment as unknown as HTMLElement, finalAggregate);
@@ -445,10 +451,7 @@ export class MacrosCalcRenderer {
       breakdown: this.lastBreakdownData,
       dateIds: this.ids.filter((id) => /^\d{4}-\d{2}-\d{2}$/.test(id)),
       targets: {
-        calories: this.plugin.settings.dailyCaloriesTarget,
-        protein: this.plugin.settings.dailyProteinTarget,
-        fat: this.plugin.settings.dailyFatTarget,
-        carbs: this.plugin.settings.dailyCarbsTarget,
+        calories: this.resolvedCalorieTarget ?? this.plugin.settings.dailyCaloriesTarget,
       },
       configs: this.metricsConfigs, // Pass the configs to the metrics
     };

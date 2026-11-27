@@ -18,7 +18,7 @@ export interface MetricData {
     totals: { calories: number; protein: number; fat: number; carbs: number };
   }>;
   dateIds: string[];
-  targets: { calories: number; protein: number; fat: number; carbs: number };
+  targets: { calories: number };
 }
 
 export interface MetricConfig {

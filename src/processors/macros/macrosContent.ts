@@ -1,22 +1,20 @@
-import {
-  extractWeightFromLines,
-  isMetadataLine,
-  isWeightLine,
-  serializeWeightLine,
-  isValidBodyWeight,
-} from './weight';
+import { isMetadataLine, seedWeightIfMissing } from './weight';
 
 /**
  * Pure helpers for parsing/serializing a `macros` block's food content into the
  * structured form used by the "add food" write-back pipeline. Kept free of
- * Obsidian/plugin imports so the weight-preservation behaviour can be unit
+ * Obsidian/plugin imports so the metadata-preservation behaviour can be unit
  * tested in isolation.
+ *
+ * All metadata lines (`weight:`, `resting_energy:`, `active_energy:`, …) are
+ * captured verbatim and re-emitted unchanged, so no snapshot is ever lost
+ * through the add-food merge path.
  */
 
 export interface MacrosStructure {
   meals: Map<string, Map<string, number>>; // mealName -> (foodName -> quantity)
   individualItems: Map<string, number>; // foodName -> quantity
-  weight: number | null; // body-weight snapshot (kg)
+  metadata: string[]; // all metadata lines, verbatim and in order
 }
 
 export interface NewItemsStructure {
@@ -41,9 +39,9 @@ export function parseItemText(itemText: string): { foodName: string; quantity: n
 }
 
 /**
- * Parse existing macros block content into a structured format. `weight:` is
- * recognised as metadata (captured into `structure.weight`) and every other
- * metadata line is skipped, never treated as a food record.
+ * Parse existing macros block content into a structured format. Metadata lines
+ * are captured verbatim into `structure.metadata`; everything else is parsed as
+ * meals / bullets / individual foods. No metadata is ever treated as a food.
  */
 export function parseMacrosContent(
   blockContent: string,
@@ -57,19 +55,14 @@ export function parseMacrosContent(
   const structure: MacrosStructure = {
     meals: new Map(),
     individualItems: new Map(),
-    weight: null,
+    metadata: [],
   };
 
   let currentMealName: string | null = null;
 
   for (const line of lines) {
-    if (isWeightLine(line)) {
-      if (structure.weight === null) {
-        structure.weight = extractWeightFromLines([line]);
-      }
-      continue;
-    }
     if (isMetadataLine(line)) {
+      structure.metadata.push(line);
       continue;
     }
     if (line.toLowerCase().startsWith('meal:')) {
@@ -104,8 +97,8 @@ export function parseMacrosContent(
 }
 
 /**
- * Merge new interactive items into an existing structure. The existing body
- * weight snapshot is always preserved; new items never carry a weight.
+ * Merge new interactive items into an existing structure. All existing metadata
+ * is preserved verbatim; new items never carry metadata.
  */
 export function mergeMacrosStructures(
   existing: MacrosStructure,
@@ -114,7 +107,7 @@ export function mergeMacrosStructures(
   const merged: MacrosStructure = {
     meals: new Map(existing.meals),
     individualItems: new Map(existing.individualItems),
-    weight: existing.weight,
+    metadata: [...existing.metadata],
   };
 
   for (const [mealName, newMealItems] of newItems.meals) {
@@ -140,9 +133,9 @@ export function mergeMacrosStructures(
 }
 
 /**
- * Serialize a structure back into block content lines. Emits exactly one
- * `weight:` line (the snapshot, or the seeded default when the block has none
- * and a valid default is supplied), then meals and individual items.
+ * Serialize a structure back into block content lines: metadata first (seeding
+ * a `weight:` snapshot when none exists and a valid default is supplied), then
+ * meals, then individual items.
  */
 export function generateMacrosContent(
   structure: MacrosStructure,
@@ -150,11 +143,8 @@ export function generateMacrosContent(
 ): string {
   const lines: string[] = [];
 
-  if (structure.weight !== null) {
-    lines.push(serializeWeightLine(structure.weight));
-  } else if (isValidBodyWeight(defaultWeightKg)) {
-    lines.push(serializeWeightLine(defaultWeightKg));
-  }
+  const metadata = seedWeightIfMissing([...structure.metadata], defaultWeightKg);
+  lines.push(...metadata);
 
   for (const [mealName, mealItems] of structure.meals) {
     lines.push(`meal:${mealName}`);

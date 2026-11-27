@@ -34,9 +34,6 @@ export interface MacroTotals {
 
 export interface DailyTargets {
   calories: number;
-  protein: number;
-  fat: number;
-  carbs: number;
 }
 
 export interface NutritionData {

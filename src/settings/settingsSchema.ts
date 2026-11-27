@@ -20,12 +20,15 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   openFoodFactsLanguage: 'auto', // 'auto' uses Obsidian's language, or specific like 'en', 'fr', etc.
   openFoodFactsDataQualityFilter: 'medium', // 'all', 'medium', 'high' - minimum quality threshold
   dailyCaloriesTarget: 2000,
-  dailyProteinTarget: 150,
-  dailyFatTarget: 65,
-  dailyCarbsTarget: 250,
   // Default body weight (kg) used for grams-per-kg displays and as the initial
   // daily snapshot. Null until the user configures a value (hides g/kg).
   defaultBodyWeightKg: null,
+  // Daily calorie target mode: fixed (manual) or Mifflin–St Jeor (automatic).
+  calorieTargetMode: 'manual',
+  sex: 'male',
+  dateOfBirth: '',
+  heightCm: 0,
+  defaultActiveEnergy: 0,
   // AI Vision (food label import) settings. The API key itself is stored in
   // Obsidian's SecretStorage, never here — only a configured flag is kept.
   visionApiBaseUrl: '',

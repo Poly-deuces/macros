@@ -48,7 +48,7 @@ export const enTranslations: LocaleData = {
       folderDesc: 'Where to save food .md files with nutrition data',
     },
     targets: {
-      title: 'Daily nutrition targets',
+      title: 'Daily calorie target',
       manualTitle: 'Manual target settings',
       templates: {
         title: 'Macro templates',
@@ -102,6 +102,21 @@ export const enTranslations: LocaleData = {
       bodyWeight: 'Default body weight',
       bodyWeightDesc:
         'Your default body weight in kilograms (kg). Used for grams-per-kg displays and as the initial daily snapshot. Leave empty to hide g/kg.',
+      calorieTargetMode: 'Calorie target mode',
+      calorieTargetModeDesc:
+        'Manual uses the fixed calorie target below. Automatic computes resting energy with the Mifflin–St Jeor equation and adds active energy.',
+      calorieModeManual: 'Manual',
+      calorieModeAutomatic: 'Automatic',
+      defaultActiveEnergy: 'Default active energy (kcal)',
+      defaultActiveEnergyDesc:
+        'Used to initialise the daily active-energy snapshot for new records in automatic mode.',
+      sex: 'Sex',
+      sexMale: 'Male',
+      sexFemale: 'Female',
+      dateOfBirth: 'Date of birth',
+      dateOfBirthDesc: 'Used to compute age from each daily record. Format: YYYY-MM-DD.',
+      heightCm: 'Height (cm)',
+      heightCmDesc: 'Used by the Mifflin–St Jeor equation.',
     },
     display: {
       title: 'Display',
@@ -534,6 +549,10 @@ export const enTranslations: LocaleData = {
     bodyWeight: 'Body weight',
     bodyWeightInvalid: 'Invalid body weight. Enter a positive number (kg).',
     bodyWeightError: 'Could not save body weight.',
+    activeEnergy: 'Active Energy',
+    activeEnergyInvalid: 'Invalid active energy. Enter a non-negative number (kcal).',
+    activeEnergyError: 'Could not save active energy.',
+    resetActiveEnergy: 'Reset active energy to default',
     headers: {
       food: 'Food',
       serving: 'Serving',

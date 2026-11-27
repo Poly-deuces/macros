@@ -907,17 +907,16 @@ export class RowRenderer {
 
     safeAttachTooltip(caloriesCell, calorieTooltipMessage, this.plugin);
 
-    this.renderMacroCell(r, row.protein, row, MACRO_TYPES.PROTEIN, dailyTargets);
-    this.renderMacroCell(r, row.fat, row, MACRO_TYPES.FAT, dailyTargets);
-    this.renderMacroCell(r, row.carbs, row, MACRO_TYPES.CARBS, dailyTargets);
+    this.renderMacroCell(r, row.protein, row, MACRO_TYPES.PROTEIN);
+    this.renderMacroCell(r, row.fat, row, MACRO_TYPES.FAT);
+    this.renderMacroCell(r, row.carbs, row, MACRO_TYPES.CARBS);
   }
 
   renderMacroCell(
     tableRow: HTMLTableRowElement,
     value: number,
     row: MacroRow,
-    macroType: string,
-    _dailyTargets: DailyTargets
+    macroType: string
   ): void {
     const cell = tableRow.insertCell();
     cell.classList.add(CLASS_NAMES.MACRO.CELL, `${macroType}-cell`);
@@ -998,124 +997,6 @@ export class RowRenderer {
         cls: CLASS_NAMES.MACRO.PERCENTAGE,
         text: `(${carbsPercentage}%)`,
       });
-    }
-  }
-
-  renderTargetCells(row: HTMLTableRowElement, totals: MacroTotals, targets: DailyTargets): void {
-    const caloriesCell = row.insertCell();
-    caloriesCell.classList.add(CLASS_NAMES.MACRO.CELL, CLASS_NAMES.MACRO.CALORIES_CELL);
-    caloriesCell.textContent = formatCalories(targets.calories);
-
-    const caloriePercentage = (totals.calories / targets.calories) * 100;
-
-    if (this.plugin.settings.showCellPercentages) {
-      caloriesCell.createSpan({
-        cls: CLASS_NAMES.MACRO.PERCENTAGE,
-        text: `(${formatPercentage(caloriePercentage)}%)`,
-      });
-    }
-    ProgressBarFactory.createEnhancedTargetBar(
-      caloriesCell,
-      totals.calories,
-      targets.calories,
-      MACRO_TYPES.CALORIES
-    );
-
-    const proteinCell = row.insertCell();
-    proteinCell.classList.add(CLASS_NAMES.MACRO.CELL, CLASS_NAMES.MACRO.PROTEIN_CELL);
-    proteinCell.textContent = targets.protein.toString();
-    if (this.plugin.settings.showCellPercentages) {
-      const proteinPercentage = formatPercentage((totals.protein / targets.protein) * 100);
-      proteinCell.createSpan({
-        cls: CLASS_NAMES.MACRO.PERCENTAGE,
-        text: `(${proteinPercentage}%)`,
-      });
-    }
-    ProgressBarFactory.createEnhancedTargetBar(
-      proteinCell,
-      totals.protein,
-      targets.protein,
-      MACRO_TYPES.PROTEIN
-    );
-
-    const fatCell = row.insertCell();
-    fatCell.classList.add(CLASS_NAMES.MACRO.CELL, CLASS_NAMES.MACRO.FAT_CELL);
-    fatCell.textContent = targets.fat.toString();
-    if (this.plugin.settings.showCellPercentages) {
-      const fatPercentage = formatPercentage((totals.fat / targets.fat) * 100);
-      fatCell.createSpan({
-        cls: CLASS_NAMES.MACRO.PERCENTAGE,
-        text: `(${fatPercentage}%)`,
-      });
-    }
-    ProgressBarFactory.createEnhancedTargetBar(fatCell, totals.fat, targets.fat, MACRO_TYPES.FAT);
-
-    const carbsCell = row.insertCell();
-    carbsCell.classList.add(CLASS_NAMES.MACRO.CELL, CLASS_NAMES.MACRO.CARBS_CELL);
-    carbsCell.textContent = targets.carbs.toString();
-    if (this.plugin.settings.showCellPercentages) {
-      const carbsPercentage = formatPercentage((totals.carbs / targets.carbs) * 100);
-      carbsCell.createSpan({
-        cls: CLASS_NAMES.MACRO.PERCENTAGE,
-        text: `(${carbsPercentage}%)`,
-      });
-    }
-    ProgressBarFactory.createEnhancedTargetBar(
-      carbsCell,
-      totals.carbs,
-      targets.carbs,
-      MACRO_TYPES.CARBS
-    );
-  }
-
-  renderRemainingCells(row: HTMLTableRowElement, totals: MacroTotals, targets: DailyTargets): void {
-    const remainingCalories = targets.calories - totals.calories;
-    const remainingProtein = targets.protein - totals.protein;
-    const remainingFat = targets.fat - totals.fat;
-    const remainingCarbs = targets.carbs - totals.carbs;
-
-    const caloriesCell = row.insertCell();
-    caloriesCell.classList.add(CLASS_NAMES.MACRO.CELL, CLASS_NAMES.MACRO.CALORIES_CELL);
-    if (remainingCalories < 0) {
-      caloriesCell.classList.add(CLASS_NAMES.TABLE.EXCEEDED);
-      caloriesCell.textContent = `${formatCalories(remainingCalories)} (${t('table.summary.over')})`;
-    } else if (remainingCalories === 0) {
-      caloriesCell.textContent = '0';
-    } else {
-      caloriesCell.textContent = formatCalories(remainingCalories);
-    }
-
-    const proteinCell = row.insertCell();
-    proteinCell.classList.add(CLASS_NAMES.MACRO.CELL, CLASS_NAMES.MACRO.PROTEIN_CELL);
-    if (remainingProtein < 0) {
-      proteinCell.classList.add(CLASS_NAMES.TABLE.EXCEEDED);
-      proteinCell.textContent = `${formatGrams(remainingProtein)} (${t('table.summary.over')})`;
-    } else if (remainingProtein === 0) {
-      proteinCell.textContent = `0.0${t('units.grams')}`;
-    } else {
-      proteinCell.textContent = formatGrams(remainingProtein);
-    }
-
-    const fatCell = row.insertCell();
-    fatCell.classList.add(CLASS_NAMES.MACRO.CELL, CLASS_NAMES.MACRO.FAT_CELL);
-    if (remainingFat < 0) {
-      fatCell.classList.add(CLASS_NAMES.TABLE.EXCEEDED);
-      fatCell.textContent = `${formatGrams(remainingFat)} (${t('table.summary.over')})`;
-    } else if (remainingFat === 0) {
-      fatCell.textContent = `0.0${t('units.grams')}`;
-    } else {
-      fatCell.textContent = formatGrams(remainingFat);
-    }
-
-    const carbsCell = row.insertCell();
-    carbsCell.classList.add(CLASS_NAMES.MACRO.CELL, CLASS_NAMES.MACRO.CARBS_CELL);
-    if (remainingCarbs < 0) {
-      carbsCell.classList.add(CLASS_NAMES.TABLE.EXCEEDED);
-      carbsCell.textContent = `${formatGrams(remainingCarbs)} (${t('table.summary.over')})`;
-    } else if (remainingCarbs === 0) {
-      carbsCell.textContent = `0.0${t('units.grams')}`;
-    } else {
-      carbsCell.textContent = formatGrams(remainingCarbs);
     }
   }
 }

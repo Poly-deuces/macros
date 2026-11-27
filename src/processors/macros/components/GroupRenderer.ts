@@ -62,7 +62,7 @@ export class GroupRenderer {
     });
 
     if (multipleGroups && this.plugin.settings.showSummaryRows) {
-      this.renderCombinedTotals(table, combinedTotals, dailyTargets);
+      this.renderCombinedTotals(table, combinedTotals);
     }
   }
 
@@ -101,7 +101,7 @@ export class GroupRenderer {
     });
 
     if (showTotals && this.plugin.settings.showSummaryRows) {
-      this.renderGroupTotals(table, group, sectionName, dailyTargets);
+      this.renderGroupTotals(table, group, sectionName);
     }
   }
 
@@ -502,12 +502,7 @@ export class GroupRenderer {
     });
   }
 
-  renderGroupTotals(
-    table: HTMLTableElement,
-    group: Group,
-    parentSection: string,
-    dailyTargets: DailyTargets
-  ): void {
+  renderGroupTotals(table: HTMLTableElement, group: Group, parentSection: string): void {
     const totalRow = table.insertRow();
     totalRow.classList.add(CLASS_NAMES.TABLE.TOTALS_ROW);
     totalRow.dataset.parent = parentSection;
@@ -517,33 +512,9 @@ export class GroupRenderer {
     totalLabelCell.colSpan = 2;
 
     this.rowRenderer.renderTotalCells(totalRow, group.total);
-
-    const targetsRow = table.insertRow();
-    targetsRow.classList.add(CLASS_NAMES.TABLE.TARGETS_ROW);
-    targetsRow.dataset.parent = parentSection;
-
-    const targetsLabelCell = targetsRow.insertCell();
-    targetsLabelCell.innerText = t('table.summary.targets');
-    targetsLabelCell.colSpan = 2;
-
-    this.rowRenderer.renderTargetCells(targetsRow, group.total, dailyTargets);
-
-    const remainingRow = table.insertRow();
-    remainingRow.classList.add(CLASS_NAMES.TABLE.REMAINING_ROW);
-    remainingRow.dataset.parent = parentSection;
-
-    const remainingLabelCell = remainingRow.insertCell();
-    remainingLabelCell.innerText = t('table.summary.remaining');
-    remainingLabelCell.colSpan = 2;
-
-    this.rowRenderer.renderRemainingCells(remainingRow, group.total, dailyTargets);
   }
 
-  renderCombinedTotals(
-    table: HTMLTableElement,
-    combinedTotals: MacroTotals,
-    dailyTargets: DailyTargets
-  ): void {
+  renderCombinedTotals(table: HTMLTableElement, combinedTotals: MacroTotals): void {
     const combinedHeaderRow = table.insertRow();
     combinedHeaderRow.classList.add('combined-totals-header');
     const combinedHeaderCell = combinedHeaderRow.insertCell();
@@ -615,8 +586,7 @@ export class GroupRenderer {
         rows: [],
         total: combinedTotals,
       },
-      'combined-totals',
-      dailyTargets
+      'combined-totals'
     );
   }
 

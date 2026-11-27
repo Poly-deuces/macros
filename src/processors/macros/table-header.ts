@@ -15,7 +15,8 @@ export class TableHeader {
     private id: string | null,
     private onToggleClick: (collapse: boolean) => void,
     private plugin: MacrosPlugin,
-    private blockWeightKg: number | null = null
+    private blockWeightKg: number | null = null,
+    private blockActiveEnergy: number | null = null
   ) {}
 
   render(): void {
@@ -36,6 +37,7 @@ export class TableHeader {
       });
 
       this.createWeightEditor(infoSection);
+      this.createActiveEnergyEditor(infoSection);
     }
 
     const controls = headerContainer.createDiv({ cls: CLASS_NAMES.TABLE.CONTROLS });
@@ -195,9 +197,9 @@ export class TableHeader {
     }
 
     try {
-      const ok = await this.plugin.dataManager.setBlockWeight(id, parsed);
+      const ok = await this.plugin.dataManager.setBlockWeightAndEnergy(id, parsed);
       if (!ok) {
-        throw new Error('setBlockWeight returned false');
+        throw new Error('setBlockWeightAndEnergy returned false');
       }
       this.blockWeightKg = parsed;
       await this.plugin.forceCompleteReload();
@@ -205,6 +207,98 @@ export class TableHeader {
       this.plugin.logger.error('Error saving body weight:', error);
       new Notice(t('table.bodyWeightError'));
       input.value = this.blockWeightKg?.toString() ?? '';
+    }
+  }
+
+  /**
+   * Renders the editable active-energy field next to the body-weight field. It
+   * shows the block's `active_energy` snapshot (or the settings default as a
+   * placeholder) and writes back on Enter/blur; a reset button restores the
+   * current settings default.
+   */
+  private createActiveEnergyEditor(parent: HTMLElement): void {
+    if (!this.id) return;
+    const id = this.id;
+
+    const container = parent.createDiv({ cls: 'macros-weight-editor macros-active-energy-editor' });
+    container.createSpan({
+      cls: CLASS_NAMES.TABLE.ID_LABEL,
+      text: `${t('table.activeEnergy')}:`,
+    });
+
+    const input = container.createEl('input', {
+      type: 'text',
+      cls: 'macros-weight-input',
+      attr: {
+        inputmode: 'decimal',
+        placeholder: this.plugin.settings.defaultActiveEnergy?.toString() ?? '0',
+        title: t('table.activeEnergy'),
+      },
+    });
+    input.value = this.blockActiveEnergy?.toString() ?? '';
+
+    const resetBtn = container.createSpan({
+      cls: CLASS_NAMES.TABLE.CONTROL_ICON,
+      text: '↺',
+      attr: { title: t('table.resetActiveEnergy') },
+    });
+
+    this.plugin.registerDomListener(input, 'click', (e: Event) => e.stopPropagation());
+    this.plugin.registerDomListener(resetBtn, 'click', (e: Event) => {
+      e.stopPropagation();
+      void this.resetActiveEnergy(input, id);
+    });
+    this.plugin.registerDomListener(input, 'keydown', (e: KeyboardEvent) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void this.commitActiveEnergy(input, id);
+      } else if (e.key === 'Escape') {
+        input.value = this.blockActiveEnergy?.toString() ?? '';
+        input.blur();
+      }
+    });
+    this.plugin.registerDomListener(input, 'blur', () => {
+      void this.commitActiveEnergy(input, id);
+    });
+  }
+
+  private async commitActiveEnergy(input: HTMLInputElement, id: string): Promise<void> {
+    const raw = input.value.trim();
+    if (raw === '') {
+      input.value = this.blockActiveEnergy?.toString() ?? '';
+      return;
+    }
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      new Notice(t('table.activeEnergyInvalid'));
+      input.value = this.blockActiveEnergy?.toString() ?? '';
+      return;
+    }
+    if (parsed === this.blockActiveEnergy) return;
+
+    try {
+      const ok = await this.plugin.dataManager.setBlockActiveEnergy(id, parsed);
+      if (!ok) throw new Error('setBlockActiveEnergy returned false');
+      this.blockActiveEnergy = parsed;
+      await this.plugin.forceCompleteReload();
+    } catch (error) {
+      this.plugin.logger.error('Error saving active energy:', error);
+      new Notice(t('table.activeEnergyError'));
+      input.value = this.blockActiveEnergy?.toString() ?? '';
+    }
+  }
+
+  private async resetActiveEnergy(input: HTMLInputElement, id: string): Promise<void> {
+    try {
+      const ok = await this.plugin.dataManager.resetBlockActiveEnergy(id);
+      if (!ok) throw new Error('resetBlockActiveEnergy returned false');
+      this.blockActiveEnergy = this.plugin.settings.defaultActiveEnergy ?? 0;
+      input.value = this.blockActiveEnergy.toString();
+      await this.plugin.forceCompleteReload();
+    } catch (error) {
+      this.plugin.logger.error('Error resetting active energy:', error);
+      new Notice(t('table.activeEnergyError'));
     }
   }
 

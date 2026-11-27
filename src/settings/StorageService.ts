@@ -59,11 +59,14 @@ export interface PluginSettings {
   openFoodFactsLanguage: string; // 'auto', 'en', 'fr', 'de', 'es', etc.
   openFoodFactsDataQualityFilter: 'all' | 'medium' | 'high';
   dailyCaloriesTarget: number;
-  dailyProteinTarget: number;
-  dailyFatTarget: number;
-  dailyCarbsTarget: number;
   // Default body weight (kg). Null until configured; null hides g/kg displays.
   defaultBodyWeightKg: number | null;
+  // Daily calorie target mode + Mifflin–St Jeor parameters.
+  calorieTargetMode: 'manual' | 'automatic';
+  sex: 'male' | 'female';
+  dateOfBirth: string;
+  heightCm: number;
+  defaultActiveEnergy: number;
   // AI Vision (food label import). The API key lives in SecretStorage.
   visionApiBaseUrl: string;
   visionApiModelId: string;
@@ -490,108 +493,119 @@ export class NutritionalSettingTab extends PluginSettingTab {
     });
 
     // =======================================
-    // NUTRITION TARGETS (Enhanced with kJ support)
+    // DAILY CALORIE TARGET
     // =======================================
     new Setting(containerEl).setName(`🎯 ${t('settings.targets.title')}`).setHeading();
 
-    // Macro Templates Dropdown
-    new Setting(containerEl)
-      .setName(t('settings.targets.templates.title'))
-      .setDesc(t('settings.targets.templates.description'))
-      .addDropdown((dropdown) => {
+    const targetsSection = containerEl.createDiv({ cls: 'nutrition-targets-section' });
+
+    // Calorie target mode (Manual / Automatic)
+    new Setting(targetsSection)
+      .setName(t('settings.targets.calorieTargetMode'))
+      .setDesc(t('settings.targets.calorieTargetModeDesc'))
+      .addDropdown((dropdown) =>
         dropdown
-          .addOption('custom', t('settings.targets.templates.custom'))
-          .addOption('keto', t('settings.targets.templates.keto'))
-          .addOption('low-carb', t('settings.targets.templates.lowCarb'))
-          .addOption('mediterranean', t('settings.targets.templates.mediterranean'))
-          .addOption('balanced', t('settings.targets.templates.balanced'))
-          .addOption('high-protein', t('settings.targets.templates.highProtein'))
-          .addOption('plant-based', t('settings.targets.templates.plantBased'))
-          .addOption('usda-men', t('settings.targets.templates.usdaMen'))
-          .addOption('usda-women', t('settings.targets.templates.usdaWomen'))
-          .addOption('athlete', t('settings.targets.templates.athlete'))
-          .addOption('cutting', t('settings.targets.templates.cutting'))
-          .addOption('bulking', t('settings.targets.templates.bulking'))
-          .setValue('custom')
+          .addOption('manual', t('settings.targets.calorieModeManual'))
+          .addOption('automatic', t('settings.targets.calorieModeAutomatic'))
+          .setValue(this.plugin.settings.calorieTargetMode ?? 'manual')
           .onChange(async (value: string) => {
-            if (value !== 'custom') {
-              await this.applyMacroTemplate(value);
-              // Refresh the display to show updated values
+            if (value === 'manual' || value === 'automatic') {
+              this.plugin.settings.calorieTargetMode = value;
+              await this.plugin.saveSettings();
               window.setTimeout(() => this.display(), 100);
             }
+          })
+      );
+
+    if (this.plugin.settings.calorieTargetMode === 'automatic') {
+      // Automatic: Mifflin–St Jeor parameters + default active energy.
+      new Setting(targetsSection).setName(t('settings.targets.sex')).addDropdown((dropdown) =>
+        dropdown
+          .addOption('male', t('settings.targets.sexMale'))
+          .addOption('female', t('settings.targets.sexFemale'))
+          .setValue(this.plugin.settings.sex ?? 'male')
+          .onChange(async (value: string) => {
+            if (value === 'male' || value === 'female') {
+              this.plugin.settings.sex = value;
+              await this.plugin.saveSettings();
+            }
+          })
+      );
+
+      new Setting(targetsSection)
+        .setName(t('settings.targets.dateOfBirth'))
+        .setDesc(t('settings.targets.dateOfBirthDesc'))
+        .addText((text) => {
+          text
+            .setPlaceholder('1990-01-01')
+            .setValue(this.plugin.settings.dateOfBirth ?? '')
+            .onChange(async (value) => {
+              this.plugin.settings.dateOfBirth = value;
+              await this.plugin.saveSettings();
+            });
+        });
+
+      new Setting(targetsSection)
+        .setName(t('settings.targets.heightCm'))
+        .setDesc(t('settings.targets.heightCmDesc'))
+        .addText((text) => {
+          text.setValue((this.plugin.settings.heightCm ?? 0).toString()).onChange(async (value) => {
+            const numValue = parseFloat(value);
+            if (!isNaN(numValue) && numValue >= 0) {
+              this.plugin.settings.heightCm = numValue;
+              await this.plugin.saveSettings();
+            }
           });
-      });
-
-    // Add informational note about templates
-    const templateInfo = containerEl.createDiv({ cls: 'macro-template-info' });
-    templateInfo.createEl('p', {
-      text: t('settings.targets.templates.info'),
-    });
-
-    // Add visual separator for manual target settings
-    const targetsSection = containerEl.createDiv({ cls: 'nutrition-targets-section' });
-    new Setting(targetsSection).setName(t('settings.targets.manualTitle')).setHeading();
-
-    // Enhanced Calorie/Energy Target with bidirectional conversion
-    const energyTargetContainer = targetsSection.createDiv({ cls: 'energy-target-container' });
-
-    new Setting(energyTargetContainer)
-      .setName(t('settings.targets.calories'))
-      .setDesc(t('settings.targets.caloriesDesc'))
-      .then((setting) => {
-        // Create a custom control element for the dual inputs
-        const controlContainer = setting.controlEl.createDiv({ cls: 'dual-energy-inputs' });
-
-        // kcal input
-        const kcalContainer = controlContainer.createDiv({ cls: 'energy-input-group' });
-        kcalContainer.createEl('label', {
-          text: 'kcal',
-          cls: 'energy-input-label',
         });
-        const kcalInput = kcalContainer.createEl('input', {
-          type: 'number',
-          cls: 'energy-input',
-          attr: {
-            placeholder: '2000',
-            min: '0',
-            step: '1',
-          },
-        });
-        kcalInput.value = this.plugin.settings.dailyCaloriesTarget.toString();
 
-        // kJ input
-        const kjContainer = controlContainer.createDiv({ cls: 'energy-input-group' });
-        kjContainer.createEl('label', {
-          text: 'kJ',
-          cls: 'energy-input-label',
+      new Setting(targetsSection)
+        .setName(t('settings.targets.defaultActiveEnergy'))
+        .setDesc(t('settings.targets.defaultActiveEnergyDesc'))
+        .addText((text) => {
+          text
+            .setValue((this.plugin.settings.defaultActiveEnergy ?? 0).toString())
+            .onChange(async (value) => {
+              const numValue = parseFloat(value);
+              if (!isNaN(numValue) && numValue >= 0) {
+                this.plugin.settings.defaultActiveEnergy = numValue;
+                await this.plugin.saveSettings();
+              }
+            });
         });
-        const kjInput = kjContainer.createEl('input', {
-          type: 'number',
-          cls: 'energy-input',
-          attr: {
-            placeholder: '8368',
-            min: '0',
-            step: '1',
-          },
-        });
-        // Calculate initial kJ value
-        const initialKjValue = convertEnergyUnit(
-          this.plugin.settings.dailyCaloriesTarget,
-          'kcal',
-          'kJ'
-        );
-        kjInput.value = Math.round(initialKjValue).toString();
+    } else {
+      // Manual: fixed calorie target with bidirectional kcal/kJ input.
+      const energyTargetContainer = targetsSection.createDiv({ cls: 'energy-target-container' });
 
-        // Set up bidirectional conversion
-        const setupEnergyConversion = () => {
-          // Convert from kcal to kJ
+      new Setting(energyTargetContainer)
+        .setName(t('settings.targets.calories'))
+        .setDesc(t('settings.targets.caloriesDesc'))
+        .then((setting) => {
+          const controlContainer = setting.controlEl.createDiv({ cls: 'dual-energy-inputs' });
+
+          const kcalContainer = controlContainer.createDiv({ cls: 'energy-input-group' });
+          kcalContainer.createEl('label', { text: 'kcal', cls: 'energy-input-label' });
+          const kcalInput = kcalContainer.createEl('input', {
+            type: 'number',
+            cls: 'energy-input',
+            attr: { placeholder: '2000', min: '0', step: '1' },
+          });
+          kcalInput.value = this.plugin.settings.dailyCaloriesTarget.toString();
+
+          const kjContainer = controlContainer.createDiv({ cls: 'energy-input-group' });
+          kjContainer.createEl('label', { text: 'kJ', cls: 'energy-input-label' });
+          const kjInput = kjContainer.createEl('input', {
+            type: 'number',
+            cls: 'energy-input',
+            attr: { placeholder: '8368', min: '0', step: '1' },
+          });
+          kjInput.value = Math.round(
+            convertEnergyUnit(this.plugin.settings.dailyCaloriesTarget, 'kcal', 'kJ')
+          ).toString();
+
           kcalInput.addEventListener('input', () => {
             const kcalValue = parseFloat(kcalInput.value);
             if (!isNaN(kcalValue) && kcalValue >= 0) {
-              const kjValue = convertEnergyUnit(kcalValue, 'kcal', 'kJ');
-              kjInput.value = Math.round(kjValue).toString();
-
-              // Save the kcal value to settings
+              kjInput.value = Math.round(convertEnergyUnit(kcalValue, 'kcal', 'kJ')).toString();
               this.plugin.settings.dailyCaloriesTarget = Math.round(kcalValue);
               void this.plugin.saveSettings();
             } else if (kcalInput.value === '') {
@@ -599,68 +613,22 @@ export class NutritionalSettingTab extends PluginSettingTab {
             }
           });
 
-          // Convert from kJ to kcal
           kjInput.addEventListener('input', () => {
             const kjValue = parseFloat(kjInput.value);
             if (!isNaN(kjValue) && kjValue >= 0) {
-              const kcalValue = convertEnergyUnit(kjValue, 'kJ', 'kcal');
-              kcalInput.value = Math.round(kcalValue).toString();
-
-              // Save the kcal value to settings (we always store in kcal internally)
-              this.plugin.settings.dailyCaloriesTarget = Math.round(kcalValue);
+              kcalInput.value = Math.round(convertEnergyUnit(kjValue, 'kJ', 'kcal')).toString();
+              this.plugin.settings.dailyCaloriesTarget = Math.round(
+                convertEnergyUnit(kjValue, 'kJ', 'kcal')
+              );
               void this.plugin.saveSettings();
             } else if (kjInput.value === '') {
               kcalInput.value = '';
             }
           });
-        };
-
-        setupEnergyConversion();
-      });
-
-    new Setting(targetsSection)
-      .setName(t('settings.targets.protein'))
-      .setDesc(t('settings.targets.proteinDesc'))
-      .addText((text) => {
-        text
-          .setValue(this.plugin.settings.dailyProteinTarget.toString())
-          .onChange(async (value) => {
-            const numValue = parseInt(value);
-            if (!isNaN(numValue) && numValue > 0) {
-              this.plugin.settings.dailyProteinTarget = numValue;
-              await this.plugin.saveSettings();
-            }
-          });
-      });
-
-    new Setting(targetsSection)
-      .setName(t('settings.targets.fat'))
-      .setDesc(t('settings.targets.fatDesc'))
-      .addText((text) => {
-        text.setValue(this.plugin.settings.dailyFatTarget.toString()).onChange(async (value) => {
-          const numValue = parseInt(value);
-          if (!isNaN(numValue) && numValue > 0) {
-            this.plugin.settings.dailyFatTarget = numValue;
-            await this.plugin.saveSettings();
-          }
         });
-      });
+    }
 
-    new Setting(targetsSection)
-      .setName(t('settings.targets.carbs'))
-      .setDesc(t('settings.targets.carbsDesc'))
-      .addText((text) => {
-        text.setValue(this.plugin.settings.dailyCarbsTarget.toString()).onChange(async (value) => {
-          const numValue = parseInt(value);
-          if (!isNaN(numValue) && numValue > 0) {
-            this.plugin.settings.dailyCarbsTarget = numValue;
-            await this.plugin.saveSettings();
-          }
-        });
-      });
-
-    // Default body weight (kg) — null until configured. Used for g/kg displays
-    // and as the initial daily snapshot for new macros blocks.
+    // Default body weight (kg) — always shown (g/kg display + Mifflin default weight).
     new Setting(targetsSection)
       .setName(t('settings.targets.bodyWeight'))
       .setDesc(t('settings.targets.bodyWeightDesc'))
@@ -700,135 +668,6 @@ export class NutritionalSettingTab extends PluginSettingTab {
             }
           })
       );
-  }
-
-  /**
-   * Apply a macro template to update daily nutrition targets
-   */
-  private async applyMacroTemplate(templateId: string): Promise<void> {
-    const templates = this.getMacroTemplates();
-    const template = templates[templateId];
-
-    if (!template) {
-      new Notice(t('settings.targets.templates.notFound'));
-      return;
-    }
-
-    // Apply the template values
-    this.plugin.settings.dailyCaloriesTarget = template.calories;
-    this.plugin.settings.dailyProteinTarget = template.protein;
-    this.plugin.settings.dailyFatTarget = template.fat;
-    this.plugin.settings.dailyCarbsTarget = template.carbs;
-
-    await this.plugin.saveSettings();
-
-    new Notice(t('settings.targets.templates.applied', { name: template.name }));
-  }
-
-  /**
-   * Get available macro templates with calculated values
-   */
-  private getMacroTemplates(): Record<
-    string,
-    {
-      name: string;
-      calories: number;
-      protein: number;
-      fat: number;
-      carbs: number;
-      description: string;
-    }
-  > {
-    return {
-      keto: {
-        name: t('settings.targets.templates.ketoName'),
-        calories: 2000,
-        protein: 125, // 25% of 2000 kcal = 500 kcal / 4 = 125g
-        fat: 156, // 70% of 2000 kcal = 1400 kcal / 9 = 155.6g
-        carbs: 25, // 5% of 2000 kcal = 100 kcal / 4 = 25g
-        description: t('settings.targets.templates.ketoDesc'),
-      },
-      'low-carb': {
-        name: t('settings.targets.templates.lowCarbName'),
-        calories: 2000,
-        protein: 200, // 40% of 2000 kcal = 800 kcal / 4 = 200g
-        fat: 89, // 40% of 2000 kcal = 800 kcal / 9 = 88.9g
-        carbs: 100, // 20% of 2000 kcal = 400 kcal / 4 = 100g
-        description: t('settings.targets.templates.lowCarbDesc'),
-      },
-      mediterranean: {
-        name: t('settings.targets.templates.mediterraneanName'),
-        calories: 2000,
-        protein: 100, // 20% of 2000 kcal = 400 kcal / 4 = 100g
-        fat: 78, // 35% of 2000 kcal = 700 kcal / 9 = 77.8g
-        carbs: 225, // 45% of 2000 kcal = 900 kcal / 4 = 225g
-        description: t('settings.targets.templates.mediterraneanDesc'),
-      },
-      balanced: {
-        name: t('settings.targets.templates.balancedName'),
-        calories: 2000,
-        protein: 150, // 30% of 2000 kcal = 600 kcal / 4 = 150g
-        fat: 67, // 30% of 2000 kcal = 600 kcal / 9 = 66.7g
-        carbs: 200, // 40% of 2000 kcal = 800 kcal / 4 = 200g
-        description: t('settings.targets.templates.balancedDesc'),
-      },
-      'high-protein': {
-        name: t('settings.targets.templates.highProteinName'),
-        calories: 2000,
-        protein: 250, // 50% of 2000 kcal = 1000 kcal / 4 = 250g
-        fat: 56, // 25% of 2000 kcal = 500 kcal / 9 = 55.6g
-        carbs: 125, // 25% of 2000 kcal = 500 kcal / 4 = 125g
-        description: t('settings.targets.templates.highProteinDesc'),
-      },
-      'plant-based': {
-        name: t('settings.targets.templates.plantBasedName'),
-        calories: 2000,
-        protein: 100, // 20% of 2000 kcal = 400 kcal / 4 = 100g
-        fat: 56, // 25% of 2000 kcal = 500 kcal / 9 = 55.6g
-        carbs: 275, // 55% of 2000 kcal = 1100 kcal / 4 = 275g
-        description: t('settings.targets.templates.plantBasedDesc'),
-      },
-      'usda-men': {
-        name: t('settings.targets.templates.usdaMenName'),
-        calories: 2500, // Higher calorie target for men
-        protein: 156, // 25% of 2500 kcal = 625 kcal / 4 = 156g
-        fat: 83, // 30% of 2500 kcal = 750 kcal / 9 = 83.3g
-        carbs: 281, // 45% of 2500 kcal = 1125 kcal / 4 = 281g
-        description: t('settings.targets.templates.usdaMenDesc'),
-      },
-      'usda-women': {
-        name: t('settings.targets.templates.usdaWomenName'),
-        calories: 2000, // Standard calorie target for women
-        protein: 125, // 25% of 2000 kcal = 500 kcal / 4 = 125g
-        fat: 67, // 30% of 2000 kcal = 600 kcal / 9 = 66.7g
-        carbs: 225, // 45% of 2000 kcal = 900 kcal / 4 = 225g
-        description: t('settings.targets.templates.usdaWomenDesc'),
-      },
-      athlete: {
-        name: t('settings.targets.templates.athleteName'),
-        calories: 2800, // Higher calories for athletes
-        protein: 140, // 20% of 2800 kcal = 560 kcal / 4 = 140g
-        fat: 78, // 25% of 2800 kcal = 700 kcal / 9 = 77.8g
-        carbs: 385, // 55% of 2800 kcal = 1540 kcal / 4 = 385g
-        description: t('settings.targets.templates.athleteDesc'),
-      },
-      cutting: {
-        name: t('settings.targets.templates.cuttingName'),
-        calories: 1800, // Lower calories for cutting
-        protein: 203, // 45% of 1800 kcal = 810 kcal / 4 = 202.5g
-        fat: 50, // 25% of 1800 kcal = 450 kcal / 9 = 50g
-        carbs: 135, // 30% of 1800 kcal = 540 kcal / 4 = 135g
-        description: t('settings.targets.templates.cuttingDesc'),
-      },
-      bulking: {
-        name: t('settings.targets.templates.bulkingName'),
-        calories: 3000, // Higher calories for bulking
-        protein: 225, // 30% of 3000 kcal = 900 kcal / 4 = 225g
-        fat: 83, // 25% of 3000 kcal = 750 kcal / 9 = 83.3g
-        carbs: 338, // 45% of 3000 kcal = 1350 kcal / 4 = 337.5g
-        description: t('settings.targets.templates.bulkingDesc'),
-      },
-    };
   }
 
   private renderDisplayTab(containerEl: HTMLElement): void {

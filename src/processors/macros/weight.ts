@@ -13,13 +13,18 @@ export const WEIGHT_PREFIX = 'weight:';
 const FULL_NUMBER_RE = /^\d+(\.\d+)?$/;
 
 /**
- * Returns true when a line is block metadata (`id:` / `weight:`) rather than a
- * food record. Used by every parser entry point to keep metadata out of the
- * food pipeline.
+ * Returns true when a line is block metadata (`id:` / `weight:` /
+ * `resting_energy:` / `active_energy:`) rather than a food record. Used by every
+ * parser entry point to keep metadata out of the food pipeline.
  */
 export function isMetadataLine(line: string): boolean {
   const lower = line.trim().toLowerCase();
-  return lower.startsWith('id:') || lower.startsWith('weight:');
+  return (
+    lower.startsWith('id:') ||
+    lower.startsWith('weight:') ||
+    lower.startsWith('resting_energy:') ||
+    lower.startsWith('active_energy:')
+  );
 }
 
 /** True when a line is specifically a `weight:` metadata line. */

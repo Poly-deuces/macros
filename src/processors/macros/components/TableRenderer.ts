@@ -13,6 +13,11 @@ import { GroupRenderer } from './GroupRenderer';
 import { appendMicronutrientSection } from './MicronutrientRenderer';
 import { processLinesIntoGroups } from '../utils/group-utils';
 import { extractWeightFromLines, seedWeightIfMissing } from '../weight';
+import {
+  extractRestingEnergyFromLines,
+  extractActiveEnergyFromLines,
+  resolveDailyCalorieTarget,
+} from '../energyTarget';
 import { t } from '../../../lang/I18nManager';
 import { Component, Notice, debounce, TFile } from 'obsidian';
 
@@ -174,11 +179,19 @@ export class MacrosTableRenderer {
     const fragment = createFragment();
     this.el.empty();
 
+    // Body-weight snapshot (kg) for this specific block; null when not set.
+    const blockWeightKg = extractWeightFromLines(lines);
+
+    // Resolve the daily calorie target (manual vs automatic snapshot).
+    const restingEnergy = extractRestingEnergyFromLines(lines);
+    const activeEnergy = extractActiveEnergyFromLines(lines);
     const dailyTargets: DailyTargets = {
-      calories: this.plugin.settings.dailyCaloriesTarget,
-      protein: this.plugin.settings.dailyProteinTarget,
-      fat: this.plugin.settings.dailyFatTarget,
-      carbs: this.plugin.settings.dailyCarbsTarget,
+      calories: resolveDailyCalorieTarget(
+        this.plugin.settings.calorieTargetMode ?? 'manual',
+        this.plugin.settings.dailyCaloriesTarget,
+        restingEnergy,
+        activeEnergy
+      ),
     };
 
     // Process groups only if needed (memoize expensive operation)
@@ -212,16 +225,14 @@ export class MacrosTableRenderer {
       this.plugin.logger.debug(`Dashboard calories for ${this.id}: ${combinedTotals.calories}`);
     }
 
-    // Body-weight snapshot (kg) for this specific block; null when not set.
-    const blockWeightKg = extractWeightFromLines(lines);
-
     // Create header with toggle functionality
     this.tableHeader = new TableHeader(
       fragment as unknown as HTMLElement,
       this.id,
       (collapse) => this.toggleAllSections(collapse),
       this.plugin,
-      blockWeightKg
+      blockWeightKg,
+      activeEnergy
     );
     this.tableHeader.render();
 
