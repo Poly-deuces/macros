@@ -296,6 +296,31 @@ export const zhCNTranslations: LocaleData = {
       openFoodFactsTestTimeoutError: '❌ 请求超时。Open Food Facts 服务器可能很慢。',
       openFoodFactsTestError: '❌ Open Food Facts 测试失败：{error}',
     },
+    aiVision: {
+      title: 'AI 视觉（食品标签导入）',
+      description:
+        '使用你自己的 OpenAI 兼容视觉模型（BYOK），从食品标签照片中提取营养成分与配料表。兼容 Gemini、OpenAI、OpenRouter、Ollama 等端点。',
+      baseUrl: 'API Base URL',
+      baseUrlDesc:
+        'OpenAI 兼容端点。例如 https://api.openai.com/v1，或你的 Gemini / OpenRouter / Ollama Base URL。',
+      modelId: '模型 ID',
+      modelIdDesc: '例如 gpt-4o、gemini-2.0-flash 或 llama3.2-vision。',
+      reasoningEffort: '推理强度',
+      reasoningEffortDesc: '设为 "default" 时请求中会省略该参数。',
+      apiKey: 'API Key',
+      apiKeyDesc:
+        '保存在 Obsidian SecretStorage 中，绝不写入 vault 设置。本地模型（如 Ollama）可留空。',
+      apiKeyPlaceholder: 'sk-...',
+      apiKeyConfigured: '••••••••（已配置）',
+      apiKeySaved: 'API Key 已安全保存。',
+      apiKeyCleared: 'API Key 已清除。',
+      clearKey: '清除密钥',
+      testConnection: '测试连接',
+      testConnectionDesc: '发送一个最小请求以验证端点与凭证。',
+      baseUrlChangeTitle: 'Base URL 已更改',
+      baseUrlChangeDesc: '你的 API Key 将被发送到 {url}。是否继续？',
+      confirm: '继续',
+    },
     developer: {
       title: '开发者模式',
       enable: '启用开发者模式',
@@ -395,6 +420,16 @@ export const zhCNTranslations: LocaleData = {
       allItemsSaved: '所有 {count} 个食物已成功保存！',
       itemRemoved: '已从列表中移除食物',
       keyboardShortcuts: '提示：按回车保存，Ctrl+回车添加并继续',
+      scanNutrition: '扫描营养成分',
+      scanIngredients: '扫描配料表',
+      ingredients: '配料表',
+      ingredientsPlaceholder: '配料表（可选）',
+      scanProcessing: '正在识别标签…',
+      scanComplete: '已提取营养成分 — 请检查并按需调整。',
+      scanIngredientsComplete: '已转录配料表。',
+      scanMissingCore: '无法识别：{fields}。请手动填写。',
+      scanNotConfigured: 'AI 视觉尚未配置。请在 设置 → AI 视觉 中配置。',
+      scanFailed: '标签识别失败：{error}',
       micronutrients: {
         title: '微量营养素（可选）',
         description:

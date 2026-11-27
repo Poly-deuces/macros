@@ -314,6 +314,31 @@ export const enTranslations: LocaleData = {
       openFoodFactsTestTimeoutError: '❌ Request timeout. Open Food Facts servers may be slow.',
       openFoodFactsTestError: '❌ Open Food Facts test failed: {error}',
     },
+    aiVision: {
+      title: 'AI Vision (Food Label Import)',
+      description:
+        'Extract nutrition facts and ingredients from food-label photos using your own OpenAI-compatible vision model (BYOK). Works with Gemini, OpenAI, OpenRouter, Ollama and similar endpoints.',
+      baseUrl: 'API Base URL',
+      baseUrlDesc:
+        'OpenAI-compatible endpoint. E.g. https://api.openai.com/v1, or your Gemini / OpenRouter / Ollama base URL.',
+      modelId: 'Model ID',
+      modelIdDesc: 'E.g. gpt-4o, gemini-2.0-flash, or llama3.2-vision.',
+      reasoningEffort: 'Reasoning effort',
+      reasoningEffortDesc: 'Omitted from requests when set to "default".',
+      apiKey: 'API Key',
+      apiKeyDesc:
+        'Stored in Obsidian SecretStorage, never in your vault settings. Leave empty for local models (e.g. Ollama).',
+      apiKeyPlaceholder: 'sk-...',
+      apiKeyConfigured: '•••••••• (configured)',
+      apiKeySaved: 'API key saved securely.',
+      apiKeyCleared: 'API key cleared.',
+      clearKey: 'Clear key',
+      testConnection: 'Test connection',
+      testConnectionDesc: 'Send a minimal request to verify the endpoint and credentials.',
+      baseUrlChangeTitle: 'Base URL changed',
+      baseUrlChangeDesc: 'Your API key will be sent to {url}. Continue?',
+      confirm: 'Continue',
+    },
     developer: {
       title: 'Developer mode',
       enable: 'Enable developer mode',
@@ -421,6 +446,16 @@ export const enTranslations: LocaleData = {
       allItemsSaved: 'All {count} items saved successfully!',
       itemRemoved: 'Item removed from list',
       keyboardShortcuts: 'Tip: Press Enter to save, Ctrl+Enter to add & continue',
+      scanNutrition: 'Scan Nutrition Facts',
+      scanIngredients: 'Scan Ingredients',
+      ingredients: 'Ingredients',
+      ingredientsPlaceholder: 'Ingredients list (optional)',
+      scanProcessing: 'Reading label…',
+      scanComplete: 'Nutrition extracted — review and adjust if needed.',
+      scanIngredientsComplete: 'Ingredients transcribed.',
+      scanMissingCore: 'Could not read: {fields}. Please fill them in manually.',
+      scanNotConfigured: 'AI vision is not configured. Set it up in Settings → AI Vision.',
+      scanFailed: 'Label scan failed: {error}',
       micronutrients: {
         title: 'Micronutrients (optional)',
         description:

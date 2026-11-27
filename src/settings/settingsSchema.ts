@@ -26,6 +26,12 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   // Default body weight (kg) used for grams-per-kg displays and as the initial
   // daily snapshot. Null until the user configures a value (hides g/kg).
   defaultBodyWeightKg: null,
+  // AI Vision (food label import) settings. The API key itself is stored in
+  // Obsidian's SecretStorage, never here — only a configured flag is kept.
+  visionApiBaseUrl: '',
+  visionApiModelId: '',
+  visionReasoningEffort: 'default',
+  visionApiKeyConfigured: false,
   showSummaryRows: false,
   disableTooltips: false,
   showCellPercentages: false,

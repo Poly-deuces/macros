@@ -7,6 +7,8 @@ import {
   MicronutrientCategory,
   getPinnedMicronutrientKeys,
 } from '../../utils/nutrition/micronutrients';
+import { VisionService, readImageFile } from '../../vision/VisionService';
+import { ValidatedNutrition } from '../../vision/types';
 
 /**
  * Modal for manually entering food nutritional data with "Add More" functionality
@@ -25,6 +27,14 @@ export class ManualFoodEntryModal extends Modal {
   private proteinInput: HTMLInputElement;
   private fatInput: HTMLInputElement;
   private carbsInput: HTMLInputElement;
+  private ingredientsInput: HTMLTextAreaElement;
+
+  // AI vision scan state
+  private visionService: VisionService;
+  private scanFileInput: HTMLInputElement;
+  private pendingScanType: 'nutrition' | 'ingredients' | null = null;
+  private scanRequestId = 0;
+  private scanInFlight = false;
 
   // Status elements
   private statusContainer: HTMLElement;
@@ -47,6 +57,7 @@ export class ManualFoodEntryModal extends Modal {
     this.plugin = plugin;
     this.onFoodSelected = onFoodSelected;
     this.component = new Component();
+    this.visionService = new VisionService(plugin);
   }
 
   onOpen() {
@@ -222,8 +233,22 @@ export class ManualFoodEntryModal extends Modal {
       },
     });
 
+    // AI vision scan buttons (nutrition facts + ingredients)
+    this.createAiSection(formContainer);
+
     // Optional micronutrient section (collapsible)
     this.createMicronutrientSection(formContainer);
+
+    // Ingredients field (optional, AI-transcribed)
+    const ingredientsGroup = formContainer.createDiv({ cls: 'form-group macros-form-group' });
+    ingredientsGroup.createEl('label', {
+      text: t('food.manual.ingredients'),
+      cls: 'form-label macros-form-label',
+    });
+    this.ingredientsInput = ingredientsGroup.createEl('textarea', {
+      cls: 'form-input macros-form-input ingredients-textarea',
+      attr: { placeholder: t('food.manual.ingredientsPlaceholder') },
+    });
 
     // Add validation info
     const validationInfo = formContainer.createDiv({ cls: 'validation-info' });
@@ -551,6 +576,132 @@ export class ManualFoodEntryModal extends Modal {
     });
   }
 
+  /**
+   * Build the two AI-scan buttons sharing a single hidden file input. Selecting
+   * or photographing an image is always user-triggered.
+   */
+  private createAiSection(container: HTMLElement): void {
+    const section = container.createDiv({ cls: 'ai-vision-section' });
+
+    const nutritionBtn = section.createEl('button', {
+      text: `📷 ${t('food.manual.scanNutrition')}`,
+      cls: 'mod-button ai-scan-btn',
+      attr: { type: 'button' },
+    });
+    const ingredientsBtn = section.createEl('button', {
+      text: `🧾 ${t('food.manual.scanIngredients')}`,
+      cls: 'mod-button ai-scan-btn',
+      attr: { type: 'button' },
+    });
+
+    this.scanFileInput = createEl('input');
+    this.scanFileInput.type = 'file';
+    this.scanFileInput.accept = 'image/*';
+    this.scanFileInput.capture = 'environment';
+    this.scanFileInput.addClass('macros-u-hidden');
+
+    this.component.registerDomEvent(nutritionBtn, 'click', () => {
+      this.pendingScanType = 'nutrition';
+      this.scanFileInput.click();
+    });
+    this.component.registerDomEvent(ingredientsBtn, 'click', () => {
+      this.pendingScanType = 'ingredients';
+      this.scanFileInput.click();
+    });
+    this.component.registerDomEvent(this.scanFileInput, 'change', () => {
+      const file = this.scanFileInput.files?.[0];
+      this.scanFileInput.value = '';
+      if (file) {
+        void this.handleScanImage(file);
+      }
+    });
+  }
+
+  /**
+   * Run a single scan, guarding against duplicate submissions and ignoring
+   * stale responses (so an old result can never overwrite newer form data).
+   * On failure the existing form values are left untouched.
+   */
+  private async handleScanImage(file: File): Promise<void> {
+    const type = this.pendingScanType;
+    this.pendingScanType = null;
+    if (!type) return;
+
+    if (this.scanInFlight) {
+      new Notice(t('food.manual.scanProcessing'));
+      return;
+    }
+    if (!this.plugin.settings.visionApiBaseUrl || !this.plugin.settings.visionApiModelId) {
+      new Notice(t('food.manual.scanNotConfigured'));
+      return;
+    }
+
+    this.scanInFlight = true;
+    const requestId = ++this.scanRequestId;
+
+    try {
+      const image = await readImageFile(file);
+      if (requestId !== this.scanRequestId) return;
+
+      if (type === 'nutrition') {
+        const result = await this.visionService.extractNutrition(image);
+        if (requestId !== this.scanRequestId) return;
+        this.applyNutritionResult(result);
+        new Notice(t('food.manual.scanComplete'));
+      } else {
+        const text = await this.visionService.extractIngredients(image);
+        if (requestId !== this.scanRequestId) return;
+        this.ingredientsInput.value = text;
+        new Notice(t('food.manual.scanIngredientsComplete'));
+      }
+    } catch (error) {
+      if (requestId === this.scanRequestId) {
+        this.plugin.logger.error('Vision scan failed:', error);
+        new Notice(t('food.manual.scanFailed', { error: (error as Error).message }));
+      }
+    } finally {
+      this.scanInFlight = false;
+    }
+  }
+
+  private applyNutritionResult(result: ValidatedNutrition): void {
+    if (result.name !== null) this.foodNameInput.value = result.name;
+
+    if (result.servingAmount !== null) {
+      const unit = result.servingUnit;
+      if (unit === null || unit === 'g' || unit === 'ml') {
+        // g and ml are treated as grams (per the grams-only field).
+        this.servingSizeInput.value = String(result.servingAmount);
+      } else {
+        // Unsupported unit (cup, oz, ...) — leave for manual entry.
+        this.plugin.logger.warn(`Serving unit "${unit}" left for manual entry.`);
+        new Notice(`Serving unit "${unit}" was not auto-filled; please enter grams manually.`);
+      }
+    }
+
+    if (result.calories !== null) {
+      this.caloriesInput.value = String(result.calories);
+      const kj = convertEnergyUnit(result.calories, 'kcal', 'kJ');
+      this.kjInput.value = kj.toFixed(1);
+    }
+    if (result.protein !== null) this.proteinInput.value = String(result.protein);
+    if (result.fat !== null) this.fatInput.value = String(result.fat);
+    if (result.carbs !== null) this.carbsInput.value = String(result.carbs);
+
+    for (const [key, value] of Object.entries(result.micronutrients)) {
+      this.addMicronutrientField(key, false);
+      const input = this.micronutrientInputs.get(key);
+      if (input) input.value = String(value);
+    }
+
+    if (result.missingCoreFields.length > 0) {
+      new Notice(t('food.manual.scanMissingCore', { fields: result.missingCoreFields.join(', ') }));
+    }
+    for (const warning of result.warnings) {
+      this.plugin.logger.warn(`Nutrition warning: ${warning}`);
+    }
+  }
+
   private createActionButtons(container: HTMLElement): void {
     const buttonContainer = container.createDiv({
       cls: 'button-container macros-button-container',
@@ -792,6 +943,12 @@ created: ${new Date().toISOString()}
       frontmatter += `\n\n**Default Serving Size:** ${defaultServing}g (when adding to macros)`;
     }
 
+    // Add ingredients section (body-only; omitted entirely when empty)
+    const ingredients = this.ingredientsInput.value.trim();
+    if (ingredients) {
+      frontmatter += `\n\n## ${t('food.manual.ingredients')}\n${ingredients}`;
+    }
+
     const folderPath = normalizePath(this.plugin.settings.storageFolder);
     const folder = this.plugin.app.vault.getFolderByPath(folderPath);
     if (!folder) {
@@ -806,6 +963,9 @@ created: ${new Date().toISOString()}
   }
 
   private clearForm(): void {
+    // Invalidate any in-flight scan so a stale response cannot refill this form.
+    this.scanRequestId++;
+
     this.foodNameInput.value = '';
     this.servingSizeInput.value = '100'; // Reset to default 100g instead of empty
     this.defaultServingSizeInput.value = '';
@@ -814,6 +974,7 @@ created: ${new Date().toISOString()}
     this.proteinInput.value = '';
     this.fatInput.value = '';
     this.carbsInput.value = '';
+    this.ingredientsInput.value = '';
 
     // Clear any optional micronutrient fields that were added, then restore
     // the pinned ones (empty) for the next item
@@ -863,6 +1024,7 @@ created: ${new Date().toISOString()}
   }
 
   onClose() {
+    this.scanRequestId++; // Invalidate any in-flight scan.
     this.component.unload();
     this.contentEl.empty();
   }

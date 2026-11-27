@@ -2707,6 +2707,26 @@ tr[data-macro-line]:hover {
   align-items: center;
 }
 
+.ai-vision-section {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: 100%;
+}
+
+.ai-scan-btn {
+  white-space: nowrap;
+}
+
+.ingredients-textarea {
+  width: 100%;
+  min-height: 80px;
+  resize: vertical;
+  font-family: inherit;
+}
+
+
 .macros-form-group {
   display: flex;
   flex-direction: column;

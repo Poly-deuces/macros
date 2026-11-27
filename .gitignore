@@ -22,6 +22,11 @@ yarn-error.log*
 # Obsidian
 data.json
 
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
 # OS-specific files
 .DS_Store
 Thumbs.db

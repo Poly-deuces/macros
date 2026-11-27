@@ -6,6 +6,7 @@ import {
   normalizePath,
   Component,
   setIcon,
+  Modal,
 } from 'obsidian';
 import { ChartLoader } from '../utils/ChartLoader';
 import MacrosPlugin from '../main';
@@ -15,6 +16,7 @@ import { FolderSuggest } from '../utils/FolderSuggest';
 import { I18nManager, t } from '../lang/I18nManager';
 import { convertEnergyUnit } from '../utils/energyUtils';
 import { parseBodyWeight } from '../processors/macros/weight';
+import { VisionService } from '../vision/VisionService';
 import type { Chart } from 'chart.js';
 import { DEFAULT_SETTINGS } from './settingsSchema';
 import { ToleranceData } from '../ui/modals/ToleranceModal';
@@ -62,6 +64,11 @@ export interface PluginSettings {
   dailyCarbsTarget: number;
   // Default body weight (kg). Null until configured; null hides g/kg displays.
   defaultBodyWeightKg: number | null;
+  // AI Vision (food label import). The API key lives in SecretStorage.
+  visionApiBaseUrl: string;
+  visionApiModelId: string;
+  visionReasoningEffort: string;
+  visionApiKeyConfigured: boolean;
   showSummaryRows: boolean;
   disableTooltips: boolean;
   showCellPercentages: boolean;
@@ -274,6 +281,46 @@ interface TabDefinition {
   name: string;
   icon: string;
   content: (containerEl: HTMLElement) => void;
+}
+
+/**
+ * Minimal confirmation dialog (e.g. before sending an API key to a new base URL).
+ */
+class VisionConfirmModal extends Modal {
+  private title: string;
+  private message: string;
+  private onResult: (ok: boolean) => void;
+
+  constructor(app: App, title: string, message: string, onResult: (ok: boolean) => void) {
+    super(app);
+    this.title = title;
+    this.message = message;
+    this.onResult = onResult;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.createEl('h3', { text: this.title });
+    contentEl.createEl('p', { text: this.message });
+    const btns = contentEl.createDiv({ cls: 'modal-button-container' });
+    const cancel = btns.createEl('button', { text: t('general.cancel'), cls: 'mod-muted' });
+    const ok = btns.createEl('button', {
+      text: t('settings.aiVision.confirm'),
+      cls: 'mod-warning',
+    });
+    cancel.addEventListener('click', () => {
+      this.onResult(false);
+      this.close();
+    });
+    ok.addEventListener('click', () => {
+      this.onResult(true);
+      this.close();
+    });
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
 }
 
 export class NutritionalSettingTab extends PluginSettingTab {
@@ -1294,11 +1341,162 @@ export class NutritionalSettingTab extends PluginSettingTab {
         });
       });
 
+    // AI Vision (food label import)
+    this.renderAiVisionSection(containerEl);
+
     // Security note for all APIs
     containerEl.createEl('p', {
       text: t('settings.api.securityNote'),
       cls: 'note-text',
     });
+  }
+
+  /**
+   * AI Vision (food label import) settings. The API key is stored in Obsidian
+   * SecretStorage; only a configured flag is kept in the regular settings.
+   */
+  private renderAiVisionSection(containerEl: HTMLElement): void {
+    new Setting(containerEl).setName(`🤖 ${t('settings.aiVision.title')}`).setHeading();
+
+    containerEl.createEl('p', {
+      text: t('settings.aiVision.description'),
+      cls: 'setting-item-description',
+    });
+
+    new Setting(containerEl)
+      .setName(t('settings.aiVision.baseUrl'))
+      .setDesc(t('settings.aiVision.baseUrlDesc'))
+      .addText((text) => {
+        text
+          .setValue(this.plugin.settings.visionApiBaseUrl ?? '')
+          .setPlaceholder('https://api.openai.com/v1');
+        text.inputEl.addEventListener('change', () => {
+          void this.commitVisionBaseUrl(text.inputEl);
+        });
+      });
+
+    new Setting(containerEl)
+      .setName(t('settings.aiVision.modelId'))
+      .setDesc(t('settings.aiVision.modelIdDesc'))
+      .addText((text) => {
+        text.setValue(this.plugin.settings.visionApiModelId ?? '').setPlaceholder('gpt-4o');
+        text.onChange(async (value) => {
+          this.plugin.settings.visionApiModelId = value;
+          await this.plugin.saveSettings();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName(t('settings.aiVision.reasoningEffort'))
+      .setDesc(t('settings.aiVision.reasoningEffortDesc'))
+      .addDropdown((dropdown) => {
+        dropdown
+          .addOption('default', 'default')
+          .addOption('low', 'low')
+          .addOption('medium', 'medium')
+          .addOption('high', 'high')
+          .setValue(this.plugin.settings.visionReasoningEffort ?? 'default')
+          .onChange(async (value) => {
+            this.plugin.settings.visionReasoningEffort = value;
+            await this.plugin.saveSettings();
+          });
+      });
+
+    new Setting(containerEl)
+      .setName(t('settings.aiVision.apiKey'))
+      .setDesc(t('settings.aiVision.apiKeyDesc'))
+      .addText((text) => {
+        text.inputEl.type = 'password';
+        text.setPlaceholder(t('settings.aiVision.apiKeyPlaceholder'));
+        text.inputEl.addEventListener('change', () => {
+          void this.commitVisionApiKey(text.inputEl);
+        });
+        void this.loadVisionKeyStatus(text.inputEl);
+      })
+      .addButton((button) => {
+        button.setButtonText(t('settings.aiVision.clearKey')).onClick(async () => {
+          await this.clearVisionApiKey();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName(t('settings.aiVision.testConnection'))
+      .setDesc(t('settings.aiVision.testConnectionDesc'))
+      .addButton((button) => {
+        button.setButtonText(t('settings.aiVision.testConnection')).onClick(async () => {
+          try {
+            const service = new VisionService(this.plugin);
+            await service.testConnection();
+            new Notice(t('notifications.testConnectionSuccess'));
+          } catch (error) {
+            this.plugin.logger.error('Vision test connection failed:', error);
+            new Notice(t('notifications.testConnectionFailed'));
+          }
+        });
+      });
+  }
+
+  private async commitVisionBaseUrl(input: HTMLInputElement): Promise<void> {
+    const newValue = input.value.trim();
+    const current = this.plugin.settings.visionApiBaseUrl ?? '';
+    if (newValue === current) return;
+
+    const service = new VisionService(this.plugin);
+    const hasKey = (await service.getApiKey()) !== null;
+
+    if (hasKey && newValue !== '') {
+      const ok = await this.confirmVisionBaseUrl(newValue);
+      if (!ok) {
+        input.value = current;
+        return;
+      }
+    }
+
+    this.plugin.settings.visionApiBaseUrl = newValue;
+    await this.plugin.saveSettings();
+  }
+
+  private confirmVisionBaseUrl(newUrl: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      new VisionConfirmModal(
+        this.app,
+        t('settings.aiVision.baseUrlChangeTitle'),
+        t('settings.aiVision.baseUrlChangeDesc', { url: newUrl }),
+        resolve
+      ).open();
+    });
+  }
+
+  private async commitVisionApiKey(input: HTMLInputElement): Promise<void> {
+    const key = input.value.trim();
+    input.value = '';
+    if (key === '') return;
+
+    const service = new VisionService(this.plugin);
+    await service.saveApiKey(key);
+    this.plugin.settings.visionApiKeyConfigured = true;
+    await this.plugin.saveSettings();
+    new Notice(t('settings.aiVision.apiKeySaved'));
+    void this.loadVisionKeyStatus(input);
+  }
+
+  private async clearVisionApiKey(): Promise<void> {
+    const service = new VisionService(this.plugin);
+    await service.clearApiKey();
+    this.plugin.settings.visionApiKeyConfigured = false;
+    await this.plugin.saveSettings();
+    new Notice(t('settings.aiVision.apiKeyCleared'));
+    window.setTimeout(() => this.display(), 100);
+  }
+
+  private async loadVisionKeyStatus(input: HTMLInputElement): Promise<void> {
+    const service = new VisionService(this.plugin);
+    const key = await service.getApiKey();
+    this.plugin.settings.visionApiKeyConfigured = key !== null;
+    input.placeholder =
+      key !== null
+        ? t('settings.aiVision.apiKeyConfigured')
+        : t('settings.aiVision.apiKeyPlaceholder');
   }
 
   private renderMealTemplatesTab(containerEl: HTMLElement): void {
