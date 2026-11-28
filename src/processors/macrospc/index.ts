@@ -10,8 +10,8 @@ export function registerMacrosPCProcessor(plugin: MacrosPlugin): void {
       .filter((l) => l !== '');
 
     let ids: string[] = [];
-    let width = 300;
-    let height = 300;
+    let width = 200;
+    let height = 200;
 
     lines.forEach((line) => {
       // Fix the ID parsing to handle comma-separated values

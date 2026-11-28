@@ -601,6 +601,8 @@ export const zhCNTranslations: LocaleData = {
     calories: '热量：',
     noMacros: '未找到 ID 为 {ids} 的宏营养素',
     noData: '未找到 ID 为 {ids} 的数据',
+    foodBreakdown: '食物来源分析',
+    noFoodData: '暂无食物数据',
     loading: '图表数据加载中...',
     error: '无法渲染宏图表，请刷新页面。',
     errors: {

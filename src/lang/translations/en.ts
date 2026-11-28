@@ -630,6 +630,8 @@ export const enTranslations: LocaleData = {
     calories: 'Calories:',
     noMacros: 'No macros found for IDs: {ids}',
     noData: 'No data found for IDs: {ids}',
+    foodBreakdown: 'Food Contribution Breakdown',
+    noFoodData: 'No food data',
     loading: 'Loading chart data...',
     error: 'Unable to render macro chart. Please reload the page.',
     errors: {

@@ -1,7 +1,8 @@
-import MacrosPlugin from '../main';
-import { TFile } from 'obsidian';
+import type MacrosPlugin from '../main';
+import type { TFile } from 'obsidian';
 import { parseGrams, processNutritionalData } from '../utils';
 import { isMetadataLine } from '../processors/macros/weight';
+import { parseFoodItems, mergeFoodContributions } from '../processors/macrospc/foodBreakdownUtils';
 
 // Type definition for MacrosCalc renderers
 interface MacrosCalcRenderer {
@@ -193,6 +194,7 @@ export class MacroService {
    * SIMPLIFIED: Extract common logic for processing individual food items
    */
   private processSingleFoodItem(itemText: string): {
+    name: string;
     protein: number;
     fat: number;
     carbs: number;
@@ -220,11 +222,48 @@ export class MacroService {
     }
 
     return {
+      name: data.name || foodQuery,
       protein: data.protein,
       fat: data.fat,
       carbs: data.carbs,
       calories: parseFloat(data.calories.toFixed(1)),
     };
+  }
+
+  /**
+   * Calculate per-food macro contributions from block lines, aggregating
+   * duplicate foods across meals (case-insensitive name). Entries are returned
+   * in first-seen order — sorting/filtering per macro is done by the caller.
+   */
+  calculateFoodBreakdownFromLines(lines: string[]): Array<{
+    name: string;
+    protein: number;
+    fat: number;
+    carbs: number;
+    calories: number;
+  }> {
+    const entries: Array<{
+      name: string;
+      protein: number;
+      fat: number;
+      carbs: number;
+      calories: number;
+    }> = [];
+
+    for (const itemText of parseFoodItems(lines)) {
+      const macroData = this.processSingleFoodItem(itemText);
+      if (macroData) {
+        entries.push({
+          name: macroData.name,
+          protein: macroData.protein,
+          fat: macroData.fat,
+          carbs: macroData.carbs,
+          calories: macroData.calories,
+        });
+      }
+    }
+
+    return mergeFoodContributions(entries);
   }
 
   /**

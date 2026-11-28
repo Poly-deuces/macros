@@ -1,9 +1,90 @@
 import MacrosPlugin from '../main';
-import { Chart, ChartConfiguration, TooltipItem, registerables } from 'chart.js';
-import { ChartLoader, MacrosState, DOMUtils } from '../utils';
+import { Chart, ChartConfiguration, TooltipItem, registerables, Plugin } from 'chart.js';
+import { ChartLoader, MacrosState } from '../utils';
 import { formatChartTitle, getCurrentEnergyUnitString } from '../utils/formatters';
 import { t } from '../lang/I18nManager';
 import { convertEnergyUnit } from '../utils/energyUtils';
+import { mergeFoodContributions } from '../processors/macrospc/foodBreakdownUtils';
+import { renderFoodContributionBreakdown } from '../processors/macrospc/foodBreakdown';
+
+/** Contrasting text color (dark/light) for a given hex background color. */
+function getContrastText(hex: string): string {
+  const raw = hex.replace('#', '');
+  if (raw.length < 6) return '#ffffff';
+  const r = parseInt(raw.slice(0, 2), 16);
+  const g = parseInt(raw.slice(2, 4), 16);
+  const b = parseInt(raw.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.6 ? '#1a1a1a' : '#ffffff';
+}
+
+/**
+ * Inline Chart.js plugin drawing nutrient names directly on the pie sectors
+ * (falling back to an external label + leader line for very small sectors).
+ */
+const pieLabelPlugin: Plugin<'pie'> = {
+  id: 'macrospc-pie-labels',
+  afterDraw(chart: Chart) {
+    const meta = chart.getDatasetMeta(0);
+    if (!meta || !meta.data || meta.data.length === 0) return;
+    const dataset = chart.data.datasets[0];
+    const data = dataset.data as number[];
+    const labels = chart.data.labels as string[];
+    const colors = (dataset.backgroundColor as string[]) || [];
+    const total = data.reduce((s, v) => s + (typeof v === 'number' ? v : 0), 0);
+    if (total <= 0) return;
+
+    const ctx = chart.ctx;
+    const themeColor = getComputedStyle(chart.canvas).color || '#888';
+
+    meta.data.forEach((arc, i) => {
+      const el = arc as unknown as {
+        startAngle: number;
+        endAngle: number;
+        innerRadius: number;
+        outerRadius: number;
+        x: number;
+        y: number;
+      };
+      const value = typeof data[i] === 'number' ? data[i] : 0;
+      const pct = value / total;
+      const midAngle = (el.startAngle + el.endAngle) / 2;
+      const label = labels[i];
+
+      ctx.save();
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+
+      if (pct >= 0.15) {
+        const r = (el.innerRadius + el.outerRadius) / 2;
+        const x = el.x + Math.cos(midAngle) * r;
+        const y = el.y + Math.sin(midAngle) * r;
+        ctx.fillStyle = getContrastText(colors[i] || '#000');
+        ctx.font = 'bold 12px -apple-system, system-ui, sans-serif';
+        ctx.fillText(label, x, y);
+      } else if (pct > 0) {
+        const r1 = el.outerRadius;
+        const r2 = el.outerRadius + 10;
+        const x1 = el.x + Math.cos(midAngle) * r1;
+        const y1 = el.y + Math.sin(midAngle) * r1;
+        const x2 = el.x + Math.cos(midAngle) * r2;
+        const y2 = el.y + Math.sin(midAngle) * r2;
+        ctx.strokeStyle = themeColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.fillStyle = themeColor;
+        ctx.font = '11px -apple-system, system-ui, sans-serif';
+        ctx.textAlign = Math.cos(midAngle) >= 0 ? 'left' : 'right';
+        ctx.fillText(label, x2 + (Math.cos(midAngle) >= 0 ? 4 : -4), y2);
+      }
+
+      ctx.restore();
+    });
+  },
+};
 
 interface ExtendedWindow extends Window {
   Chart?: typeof Chart;
@@ -36,7 +117,7 @@ export class ChartManager {
    * Draws a macros pie chart with nutrition data
    * Enhanced with kJ support
    */
-  async drawMacrospc(id: string | string[], el: HTMLElement, width = 300, height = 300) {
+  async drawMacrospc(id: string | string[], el: HTMLElement, width = 200, height = 200) {
     try {
       // Ensure Chart.js is loaded first - this is critical
       await this.chartLoader.loadChart();
@@ -153,15 +234,20 @@ export class ChartManager {
         dashboardHeader.classList.add('collapsed');
       }
 
-      // Create flex container
-      const flexContainer = dashboardContainer.createDiv({ cls: 'macro-dashboard-flex-container' });
+      // Create flex container (two-column grid)
+      const flexContainer = dashboardContainer.createDiv({
+        cls: 'macro-dashboard-flex-container macrospc-two-column',
+      });
 
       if (isCollapsed) {
         flexContainer.classList.add('collapsed');
       }
 
+      // Left column: single overview card (pie chart + total calorie line)
+      const leftColumn = flexContainer.createDiv({ cls: 'macrospc-overview-card' });
+
       // Chart container with explicit sizing
-      const chartContainer = flexContainer.createDiv({ cls: 'macro-pie-chart-container' });
+      const chartContainer = leftColumn.createDiv({ cls: 'macro-pie-chart-container' });
       const canvas = chartContainer.createEl('canvas', {
         attr: {
           'data-width': width.toString(),
@@ -171,10 +257,11 @@ export class ChartManager {
       canvas.width = width;
       canvas.height = height;
 
-      // Summary container
-      const summaryContainer = flexContainer.createDiv({
-        cls: 'macro-pie-chart-summary-container',
-      });
+      // Total calorie line (below the pie)
+      const calorieLine = leftColumn.createDiv({ cls: 'macrospc-calorie-line' });
+
+      // Right column: food contribution breakdown
+      const rightColumn = flexContainer.createDiv({ cls: 'macrospc-right' });
 
       // Get canvas context with error handling
       const ctx = canvas.getContext('2d');
@@ -239,10 +326,7 @@ export class ChartManager {
         return;
       }
 
-      // Create summary with energy unit support
-      const calorieDiv = summaryContainer.createDiv({ cls: 'macro-summary-item' });
-
-      // Enhanced calories display with kJ support
+      // Total calorie line (below the pie, single row).
       const currentEnergyUnit = this.plugin.settings.energyUnit;
       let calorieDisplayValue: string;
       let calorieTooltip: string;
@@ -256,38 +340,27 @@ export class ChartManager {
         calorieTooltip = `${totalCalories.toFixed(1)} ${t('units.kcal')}`;
       }
 
-      calorieDiv.createSpan({ cls: 'macro-summary-label', text: t('charts.calories') });
-      const calorieValueSpan = calorieDiv.createSpan({
-        cls: 'macro-summary-value',
+      calorieLine.createSpan({ cls: 'macrospc-calorie-label', text: t('charts.calories') });
+      const calorieValueSpan = calorieLine.createSpan({
+        cls: 'macrospc-calorie-value',
         text: calorieDisplayValue,
       });
 
-      // Add tooltip to show both units
       if (currentEnergyUnit === 'kJ') {
         calorieValueSpan.setAttribute('title', calorieTooltip);
       }
 
-      this.createMetricCard(
-        summaryContainer,
-        t('table.headers.protein'),
-        totalProtein,
-        totalMacros,
-        this.plugin.settings.proteinColor
+      // Food contribution breakdown (merged across all ids) in the right column.
+      const foodBreakdown = mergeFoodContributions(
+        successfulLoads.flatMap((loadResult) =>
+          this.plugin.macroService.calculateFoodBreakdownFromLines(loadResult.data)
+        )
       );
-      this.createMetricCard(
-        summaryContainer,
-        t('table.headers.fat'),
-        totalFat,
-        totalMacros,
-        this.plugin.settings.fatColor
-      );
-      this.createMetricCard(
-        summaryContainer,
-        t('table.headers.carbs'),
-        totalCarbs,
-        totalMacros,
-        this.plugin.settings.carbsColor
-      );
+      renderFoodContributionBreakdown(this.plugin, rightColumn, foodBreakdown, {
+        protein: this.plugin.settings.proteinColor,
+        fat: this.plugin.settings.fatColor,
+        carbs: this.plugin.settings.carbsColor,
+      });
 
       // Create chart with retry logic
       const chartId = `macro-pie-${combinedId}`;
@@ -380,36 +453,6 @@ export class ChartManager {
     }
   }
 
-  private createMetricCard(
-    container: HTMLElement,
-    label: string,
-    value: number,
-    total: number,
-    color: string
-  ) {
-    const itemDiv = container.createDiv({ cls: 'macro-summary-item' });
-
-    const indicator = itemDiv.createSpan({ cls: 'macro-color-indicator' });
-    DOMUtils.setCSSProperty(indicator, '--indicator-color', color);
-
-    itemDiv.createSpan({ cls: 'macro-summary-label', text: `${label}:` });
-
-    const progressContainer = itemDiv.createDiv({ cls: 'macro-pie-progress-container' });
-
-    const progressBar = progressContainer.createDiv({ cls: 'macro-pie-progress-bar' });
-    DOMUtils.setCSSProperty(progressBar, '--progress-color', color);
-
-    const percentage = Math.round((value / total) * 100);
-    const roundedPercentage = Math.round(percentage / 5) * 5;
-    progressBar.classList.add(`pie-progress-width-${roundedPercentage}`);
-    DOMUtils.setCSSProperty(progressBar, '--progress-width', `${percentage}%`);
-
-    progressContainer.createDiv({
-      cls: 'macro-pie-progress-text',
-      text: `${value.toFixed(1)}g (${percentage}%)`,
-    });
-  }
-
   public createPieChart(
     ctx: CanvasRenderingContext2D,
     chartId: string,
@@ -462,6 +505,7 @@ export class ChartManager {
       // Create chart configuration with better error handling
       const config: ChartConfiguration = {
         type: 'pie',
+        plugins: [pieLabelPlugin],
         data: {
           labels: labels,
           datasets: [

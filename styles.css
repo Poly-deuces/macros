@@ -1273,8 +1273,7 @@ tr[data-macro-line]:hover {
 
 .macrospc-container .macro-pie-chart-container {
   flex: 0 0 auto;
-  width: 300px;
-  height: 300px;
+  max-width: 100%;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -1282,7 +1281,11 @@ tr[data-macro-line]:hover {
   padding: 12px 16px;
   position: relative;
   box-sizing: border-box;
-  margin-left: 18px;
+}
+
+.macrospc-container .macro-pie-chart-container canvas {
+  max-width: 100%;
+  height: auto;
 }
 
 .macro-pie-chart-container:not(.macrospc-container .macro-pie-chart-container) {
@@ -1320,6 +1323,171 @@ tr[data-macro-line]:hover {
   background-color: var(--background-secondary);
   border-radius: 8px;
   padding: 12px 16px;
+}
+
+/* ==============================
+ * Food Contribution Breakdown (macrospc right column)
+ * ============================== */
+
+.macrospc-container {
+  container-type: inline-size;
+}
+
+.macrospc-container .macro-dashboard-flex-container.macrospc-two-column {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 20px;
+}
+
+.macrospc-container .macrospc-overview-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  background-color: var(--background-secondary);
+  border-radius: 8px;
+  box-sizing: border-box;
+  min-height: 100%;
+}
+
+.macrospc-container .macrospc-calorie-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1rem;
+}
+
+.macrospc-container .macrospc-calorie-label {
+  color: var(--text-muted);
+}
+
+.macrospc-container .macrospc-calorie-value {
+  font-weight: 600;
+  color: var(--text-normal);
+}
+
+.macrospc-container .macrospc-right {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.food-breakdown-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+  color: var(--text-normal);
+}
+
+.food-breakdown-module {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background-color: var(--background-secondary);
+  overflow: hidden;
+}
+
+.food-breakdown-module-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.food-breakdown-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background-color: var(--dot-color, var(--text-muted));
+}
+
+.food-breakdown-label {
+  font-weight: 500;
+  flex: 1;
+  color: var(--text-normal);
+}
+
+.food-breakdown-toggle {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.food-breakdown-empty {
+  padding: 8px 10px;
+  color: var(--text-muted);
+  font-style: italic;
+  font-size: 0.85rem;
+}
+
+.food-breakdown-stacked-bar {
+  display: flex;
+  height: 10px;
+  margin: 0 10px 8px;
+  border-radius: 5px;
+  overflow: hidden;
+  background-color: var(--background-modifier-border);
+}
+
+.food-breakdown-stacked-segment {
+  height: 100%;
+  min-width: 2px;
+  width: var(--segment-width, 0%);
+  background-color: var(--segment-color, var(--text-muted));
+}
+
+.food-breakdown-body {
+  padding: 0 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.food-breakdown-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+
+.food-breakdown-name {
+  flex: 0 0 38%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-normal);
+}
+
+.food-breakdown-value {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.food-breakdown-bar-wrap {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background-color: var(--background-modifier-border);
+  overflow: hidden;
+}
+
+.food-breakdown-bar {
+  height: 100%;
+  border-radius: 4px;
+  width: var(--bar-width, 0%);
+  background-color: var(--bar-color, var(--text-muted));
+}
+
+/* Container query: stack columns when the macrospc container is narrow. */
+@container (max-width: 560px) {
+  .macrospc-container .macro-dashboard-flex-container.macrospc-two-column {
+    grid-template-columns: 1fr;
+  }
 }
 
 .macro-summary-total-calories {
