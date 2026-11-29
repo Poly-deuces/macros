@@ -1,5 +1,5 @@
 import { TFolder, TFile, normalizePath } from 'obsidian';
-import MacrosPlugin from '../main';
+import type MacrosPlugin from '../main';
 import { processNutritionalData } from '../utils/nutritionUtils';
 import { fetchFatSecretMicronutrients, FoodItem } from '../core/api';
 import { UnifiedFoodResult } from '../core/search';

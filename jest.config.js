@@ -5,6 +5,9 @@ module.exports = {
   testMatch: ['**/*.test.ts'],
   moduleFileExtensions: ['ts', 'js', 'json'],
   clearMocks: true,
+  moduleNameMapper: {
+    '^obsidian$': '<rootDir>/src/test-utils/obsidian-mock.ts',
+  },
   transform: {
     '^.+\\.tsx?$': [
       'ts-jest',
