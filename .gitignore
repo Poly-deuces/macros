@@ -36,3 +36,6 @@ coverage/
 
 # ESLint cache
 .eslintcache
+
+# /understand knowledge-graph output
+.ua/
